@@ -42,7 +42,7 @@ function puntoEtichetta(ar, i, memoria) {
   return p;
 }
 
-/** `vista` contiene: ar, sfondo, cippi, mie (Map indice -> colore), scelta (indice o -1), satellite, vertici, forte (tratti spessi). Va ridisegnata con ridisegna(). */
+/** `vista` contiene: ar, sfondo, cippi, mie (Map indice -> colore), scelta (indice o -1), giro (vertici da visitare, o null), satellite, vertici, forte (tratti spessi). Va ridisegnata con ridisegna(). */
 export const Strato = L.Renderer.extend({
   initialize(vista) { L.Renderer.prototype.initialize.call(this, { padding: 0.12 }); this._v = vista; this._etichette = new Map(); },
   _initContainer() { this._container = document.createElement('canvas'); },
@@ -98,11 +98,11 @@ export const Strato = L.Renderer.extend({
     for (let k = 0; k < vis.length; k += 100) insieme(vis.slice(k, k + 100), null, v.satellite ? '#ffe100' : v.forte ? '#26332e' : '#5b6b65', (z >= 17 ? 1.2 : 0.7) * (v.forte ? 1.7 : 1));
     c.lineJoin = c.lineCap = 'round';
     // Una alla volta: con 'evenodd' due particelle sovrapposte si annullerebbero.
-    for (const [i, colore] of v.mie) insieme([i], colore + (v.satellite ? '40' : '2b'), colore, z >= ZOOM_PARTICELLE ? 2.2 : 4, v.satellite);
+    if (!v.giro) for (const [i, colore] of v.mie) insieme([i], colore + (v.satellite ? '40' : '2b'), colore, z >= ZOOM_PARTICELLE ? 2.2 : 4, v.satellite);
     if (v.scelta >= 0) {
-      insieme([v.scelta], '#1565c030', '#1565c0', 4, v.satellite);
+      insieme([v.scelta], v.giro ? null : '#1565c030', '#1565c0', 4, v.satellite);
     }
-    if (z >= 17) {
+    if (z >= 17 && (!v.giro || v.vertici)) {
       c.fillStyle = '#fff'; c.strokeStyle = '#1565c0'; c.lineWidth = 2; c.beginPath();
       for (const i of v.vertici ? vis : v.scelta >= 0 ? [v.scelta] : [])
         for (let q = inizioV[inizioA[i]]; q < inizioV[inizioA[i + 1]]; q++) {
@@ -118,11 +118,25 @@ export const Strato = L.Renderer.extend({
       this._testo(c, t, X(o), Y(a), v.mie.has(i) ? `700 ${v.forte ? 18 : 15}px system-ui` : `${v.forte ? '600 16' : '13'}px system-ui`, '#1c2b26');
     }
     for (const q of cippiVisibili(v.cippi, z)) {
+      if (v.giro && q.tipo !== 'termine') continue;
       if (q.lat < sw.lat || q.lat > ne.lat || q.lon < sw.lng || q.lon > ne.lng) continue;
       const [colore, r] = CIPPI[q.tipo], x = X(q.lon), y = Y(q.lat);
       c.beginPath();
       if (q.tipo === 'termine') c.rect(x - r, y - r, 2 * r, 2 * r); else { c.moveTo(x, y - r - 1); c.lineTo(x + r, y + r); c.lineTo(x - r, y + r); c.closePath(); }
       c.fillStyle = colore; c.strokeStyle = '#fff'; c.lineWidth = 5; c.stroke(); c.fill();
+    }
+    if (v.giro) this._giro(c, X, Y, v.giro);
+  },
+  /** Vertici del giro: bianchi da controllare, verdi con la spunta trovati, rossi con la croce non trovati. */
+  _giro(c, X, Y, giro) {
+    for (const q of giro) {
+      const x = X(q.lon), y = Y(q.lat), r = q.esito ? 9 : 6;
+      c.beginPath(); c.arc(x, y, r, 0, 7);
+      c.fillStyle = { trovato: '#1b7f3b', assente: '#b71c1c' }[q.esito] ?? '#fff'; c.strokeStyle = q.esito ? '#fff' : '#1565c0'; c.lineWidth = 2.5; c.fill(); c.stroke();
+      if (!q.esito) continue;
+      c.beginPath();
+      if (q.esito === 'trovato') { c.moveTo(x - 4, y); c.lineTo(x - 1, y + 4); c.lineTo(x + 4, y - 4); } else { c.moveTo(x - 3, y - 3); c.lineTo(x + 3, y + 3); c.moveTo(x + 3, y - 3); c.lineTo(x - 3, y + 3); }
+      c.stroke();
     }
   },
   _testo(c, t, x, y, font, colore) {

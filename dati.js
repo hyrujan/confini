@@ -7,7 +7,10 @@ const DB = 'confini-catastali', CHIAVE = 'utente', COPIE = 'copie-confini';
 export const TIPI_PUNTO = { cippo: 'Cippo', albero: 'Albero segnato', altro: 'Altro' };
 /** Colori dei gruppi: distinti tra loro, dal blu della selezione e dal rosso dei cippi. Il primo è di chi non ha gruppo. */
 export const COLORI = { verde: '#12614a', arancio: '#d9730d', viola: '#7b2fa8', turchese: '#00838f', marrone: '#795031', rosa: '#c2347e', oliva: '#7d7a00', grigio: '#55606a' };
-export const vuoto = () => ({ v: 1, mie: {}, punti: {}, unite: {}, gruppi: {}, opz: { fascia: 20, margine: 10, schermo: false, grande: true, satellite: true } });
+/** Esito del controllo di un vertice sul terreno. */
+export const ESITI = { trovato: 'trovato', assente: 'non trovato' };
+export const chiaveVertice = v => `${v.lat.toFixed(7)},${v.lon.toFixed(7)}`;
+export const vuoto = () => ({ v: 1, mie: {}, punti: {}, unite: {}, gruppi: {}, vertici: {}, opz: { fascia: 20, margine: 10, schermo: false, grande: true, satellite: true } });
 
 const testo = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
 const numero = (x, min, max, altrimenti) => (Number.isFinite(x) && x >= min && x <= max ? x : altrimenti);
@@ -29,6 +32,8 @@ export function valida(d) {
       quando: numero(p.quando, 0, 9e15, 0), mod: numero(p.mod, 0, 9e15, 0) };
   }
   for (const [k, x] of Object.entries(d.unite || {})) if (RE_COPPIA.test(k) && x) out.unite[k] = { mod: numero(x.mod, 0, 9e15, 0) };
+  for (const [k, x] of Object.entries(d.vertici || {}))
+    if (/^\d{2}\.\d{7},\d{1,2}\.\d{7}$/.test(k) && x && Object.hasOwn(ESITI, x.esito)) out.vertici[k] = { esito: x.esito, mod: numero(x.mod, 0, 9e15, 0) };
   const o = d.opz || {};
   out.opz = { fascia: numero(o.fascia, 0, 200, 20), margine: numero(o.margine, 0, 100, 10), schermo: o.schermo === true, grande: o.grande !== false, satellite: o.satellite !== false };
   return out;
@@ -45,7 +50,7 @@ export function leggiTesto(t) {
 }
 
 /** Le parti dei dati che si copiano, si uniscono e si ripristinano. */
-export const VOCI = ['gruppi', 'mie', 'punti', 'unite'];
+export const VOCI = ['gruppi', 'mie', 'punti', 'unite', 'vertici'];
 
 /** Aggiunge a `d` il contenuto della copia. Se una voce c'è già, vince la più recente; le foto si sommano. */
 export function unisci(d, copia) {
@@ -67,7 +72,8 @@ const crc = t => Copia.crc32(Copia.byte(t));
 /** Impronta del contenuto, senza le impostazioni e senza dipendere dall'ordine: dice se una copia esterna è aggiornata. */
 export const segno = d => {
   const v = valida(d);
-  return crc(JSON.stringify(VOCI.map(k => Object.entries(v[k]).sort(([a], [b]) => (a < b ? -1 : 1)))));
+  return crc(JSON.stringify(VOCI.filter(k => k !== 'vertici' || Object.keys(v[k]).length) // senza vertici resta uguale a quella delle copie già fatte
+    .map(k => Object.entries(v[k]).sort(([a], [b]) => (a < b ? -1 : 1)))));
 };
 
 // ---------- IndexedDB ----------

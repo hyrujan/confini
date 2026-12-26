@@ -359,6 +359,16 @@ export function misure(a, b, v) {
     incrocioBuono: angolo >= 30 && angolo <= 150 };
 }
 
+/** Tra i segni ritrovati, i due migliori per trovare v con il metro: nastri che si incrociano bene e corti. */
+export function segniMigliori(segni, v) {
+  let m = null;
+  for (let a = 0; a < segni.length; a++) for (let b = a + 1; b < segni.length; b++) {
+    const r = misure(segni[a], segni[b], v), voto = Math.max(r.da, r.db) + (r.incrocioBuono ? 0 : 1e6);
+    if (!m || voto < m.voto) m = { voto, due: [segni[a], segni[b]] };
+  }
+  return m.due;
+}
+
 /** Lunghezza del nastro steso su un pendio per coprire `metri` in piano. */
 export const sulPendio = (metri, gradi) => metri / Math.cos(gradi * RAD);
 
@@ -374,6 +384,33 @@ export function verticiAccanto(ar, i, v) {
   }
   const p = k => ({ lat: latDi(ar, m.da + k), lon: lonDi(ar, m.da + k) });
   return [p((m.k + m.n - 1) % m.n), p((m.k + 1) % m.n)];
+}
+
+/**
+ * Vertici della particella nell'ordine del giro. `principale` segna quelli da visitare: gli angoli (saltando gli altri,
+ * la linea si sposta al massimo di `tol` metri) e i punti dove si toccano due o più vicini, anche se in linea retta.
+ */
+export function verticiGiro(ar, i, tol = 2) {
+  const vicini = confinanti(ar, i).map(x => latiDi(ar, x.i)), out = [];
+  for (let a = ar.inizioA[i]; a < ar.inizioA[i + 1]; a++) {
+    const da = ar.inizioV[a], n = ar.inizioV[a + 1] - da - 1; // l'ultimo ripete il primo
+    const v = Array.from({ length: n }, (_, k) => ({ lat: latDi(ar, da + k), lon: lonDi(ar, da + k) }));
+    const lontano = k => v.reduce((m, x, j) => (distanza(x, v[k]) > distanza(v[m], v[k]) ? j : m), k);
+    const p = lontano(0), incrocio = x => vicini.filter(l => piuVicino(l, x.lat, x.lon).metri <= TOLLERANZA).length > 1;
+    const scelti = new Set([p, lontano(p), ...[...v.keys()].filter(k => incrocio(v[k]))]);
+    const semplifica = (x, y) => {
+      let m = tol, dove = -1;
+      for (let k = (x + 1) % n; k !== y; k = (k + 1) % n) {
+        const d = piuVicino([v[x].lat, v[x].lon, v[y].lat, v[y].lon], v[k].lat, v[k].lon).metri;
+        if (d > m) { m = d; dove = k; }
+      }
+      if (dove >= 0) { scelti.add(dove); semplifica(x, dove); semplifica(dove, y); }
+    };
+    const fissi = [...scelti].sort((x, y) => x - y);
+    if (fissi.length > 1) fissi.forEach((k, j) => semplifica(k, fissi[(j + 1) % fissi.length]));
+    v.forEach((x, k) => out.push({ ...x, principale: scelti.has(k) }));
+  }
+  return out;
 }
 
 // ---------- Bussola ----------

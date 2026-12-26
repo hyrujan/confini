@@ -1,21 +1,21 @@
 // Generato da: python catasto.py pacchetto
 self.ELENCO={
- "versione": "a51d84377ad5",
+ "versione": "851ab0220125",
  "file": {
-  "app.js": "a2738c5ddca1c9a8ce8c5be92289fd6f975faf9deeb76e1d3cf2c5d212278d36",
-  "calcoli.js": "4789e7755796374edda5d47b84eb2193fb1e56a1af3ab0965ea310485d57b5fb",
+  "app.js": "84b34e4a06380c3675721105fbadb6456b7ccedc16629a4f87158282fd854d6f",
+  "calcoli.js": "edd5d96b2917be5677b0b3c40014733034b78c4fc345d28ca99f4f5ee2a29f08",
   "copia.js": "d244ee8c5b98254c2a36e6497265f04d651f7edd55a5390029ea73116c8547f1",
   "dati/confini.dat": "68924907f7fd660b4110ad164b608be5e432bd312e509ec532390f299764b89e",
   "dati/sfondo.dat": "4763c1a809f731e506b10e088d48c759f2b60890bc6ce8a44b5496bc1f812b87",
-  "dati.js": "a542ed0fff94e2c38476d9d50ea8615f1f6fccea266f8cb48ab2412f7d35d478",
+  "dati.js": "c98532fe4eb5778236e49a1c41204ba79c4469b75fec83ff1e38bf8effed1d08",
   "icone/180.png": "0b700d1e9846f428f31093158340986e9bfe8b4848fb5c72805fcf3517e67d55",
   "icone/192.png": "1967a7d260520d862c851ea001879c168def416fbe110332caaa48249d3f1a02",
   "icone/512.png": "2559acde3b5b641dc84df9a1974694a6e30ab206da11fd84e000f1b5d0f62b82",
-  "index.html": "01d907d0fd2657fb3cb6eadd44d5a9cc45c0ab43d2b4793fa3673b3b628c2c1b",
+  "index.html": "183bcc363ad4b0ef608f88a030059ab921be9a95b092e39777e8b17fe36569bc",
   "lib/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
   "lib/leaflet.js": "dc71f8a6880bc3ca1bd9fa8dc5f1af48c702dc510b0a78240a07c5feed7ce935",
   "manifest.webmanifest": "a363f0a61a1baa54d2bc368a53627912fd5eed5555aedd04f7e767730068fda7",
-  "mappa.js": "cdf9ab3df5877c0988c99c9a214193b51ac0f93417dc7db7959059a55ee420fa",
-  "stile.css": "da45f63efc5458a660e2171d32f0922ce13932ac34f89e1f55d0e3a6884d13e5"
+  "mappa.js": "d4206a1416eb25f476dca9deb906ba9917dc676ef10151c7bd9cfd73df8c9f5a",
+  "stile.css": "6856851740a70a4e75fc3904dbedc2f5b1461ff0b633d2bcda121f78c0a0d849"
  }
 };
