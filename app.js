@@ -225,10 +225,35 @@ async function schermoAcceso() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (guardia !== null) avviaGps(); // dopo la sospensione alcuni telefoni non riprendono da soli
-  aggiornaStato(); schermoAcceso();
+  aggiornaStato(); schermoAcceso(); cercaAggiornamenti().catch(() => {}); // senza rete si riprova la volta dopo
 });
+addEventListener('online', () => cercaAggiornamenti().catch(() => {}));
 
 // ---------- Riquadro in alto ----------
+function mostraStato(si) {
+  document.body.classList.toggle('stato-chiuso', !si); $('stato').style.transform = '';
+  if (giro && !giro.libera && !aperto) inquadraTappa();
+}
+$('b-nascondi').onclick = () => mostraStato(false);
+$('b-stato').onclick = () => mostraStato(true);
+{ // trascinamento: verso l'alto nasconde, sulla linguetta verso il basso mostra
+  const box = $('stato'), linguetta = $('b-stato');
+  let y0 = null, dy = 0;
+  box.addEventListener('touchstart', e => { y0 = e.touches.length === 1 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  box.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    const y = e.touches[0].clientY;
+    if (!dy && y < y0 && box.scrollTop + box.clientHeight < box.scrollHeight - 1) { y0 = y; return; } // prima si scorre il testo fino in fondo
+    dy = Math.min(0, y - y0);
+    if (dy) { if (e.cancelable) e.preventDefault(); box.style.transform = `translateY(${dy}px)`; }
+  }, { passive: false });
+  const fine = () => { if (dy < -25) mostraStato(false); box.style.transform = ''; y0 = null; dy = 0; };
+  box.addEventListener('touchend', fine); box.addEventListener('touchcancel', () => { dy = 0; fine(); });
+  let l0 = 0;
+  linguetta.addEventListener('touchstart', e => { l0 = e.touches[0].clientY; }, { passive: true });
+  linguetta.addEventListener('touchend', e => { if (e.changedTouches[0].clientY - l0 > 15) { e.preventDefault(); mostraStato(true); } });
+}
+const BREVI = { dentro: 'Dentro, confine a', fascia: 'Vicino al confine:', incerto: 'Incerto, confine a', fuori: 'Fuori, a' };
 const FRASI = {
   dentro: (n, s) => `Dentro ${n}. Confine a circa ${metri(s.metri)}, con un errore possibile di ${Math.round(s.incertezza)} m.`,
   fascia: (n, s) => `Dentro ${n}, ma vicino al confine: circa ${metri(s.metri)}, con un errore possibile di ${Math.round(s.incertezza)} m.`,
@@ -238,7 +263,7 @@ const FRASI = {
 
 function aggiornaStato() {
   const box = $('stato'), righe = [];
-  let classe = '', quando = '';
+  let classe = '', quando = '', breve = 'Mostra il riquadro';
   if (!ar) return;
   if (giro) return statoGiro();
   for (const t of Object.values(avvisi)) if (t) righe.push(p(t, 'errore'));
@@ -246,10 +271,11 @@ function aggiornaStato() {
   if (guardia === null) {
     if (!erroreGps) righe.push(p('Tocca "Dove sono" per vedere in quale particella ti trovi.'));
     if (meta) righe.push(p(fraseMeta(null)));
-  } else if (!pos) { if (!erroreGps) righe.push(p('Cerco la posizione')); } else {
+  } else if (!pos) { breve = 'Cerco la posizione'; if (!erroreGps) righe.push(p(breve)); } else {
     const ms = Date.now() - pos.quando, vecchia = ms > VECCHIA;
     const qui = C.contengono(ar, pos.lat, pos.lon);
     righe.push(p(qui.length ? qui.map(i => C.descrivi(ar, i)).join(' e ') : 'Strada, acqua o fuori dai comuni caricati', 'forte'));
+    breve = vecchia ? 'Posizione vecchia' : qui.length ? qui.map(i => `Particella ${ar.numeri[i]}`).join(' e ') : 'Fuori dalle particelle';
     if (vecchia) righe.push(p('Posizione vecchia: attendi quella nuova.', 'errore'));
     else {
       const errore = Math.max(pos.precisione, C.GPS_MINIMO) + utente.opz.margine;
@@ -261,17 +287,17 @@ function aggiornaStato() {
       if (mieIndici.length) {
         const s = C.situazione(ar, mieIndici, bordo, pos, { fascia: utente.opz.fascia, margineMappa: utente.opz.margine, coppie });
         const mia = qui.find(i => vista.mie.has(i)), d = C.direzione(pos, s.vicino);
-        classe = s.stato;
+        classe = s.stato; breve = `${BREVI[s.stato]} ${metri(Math.abs(s.metri))}`;
         righe.push(p(FRASI[s.stato](mia === undefined ? 'il vuoto tra le tue particelle unite' : nomeDi(mia), s) + ` ${s.stato === 'fuori' ? 'Si trova' : 'Il confine è'} a ${d.verso}.`));
         const stretta = mia !== undefined && s.stato !== 'dentro' ? spiegaStretta(mia, s.incertezza) : null;
         if (stretta) righe.push(nota(stretta));
       } else if (qui.length) righe.push(p(`Confine più vicino a circa ${metri(Math.min(...qui.map(i => C.piuVicino(C.latiDi(ar, i), pos.lat, pos.lon).metri)))}.`));
     }
-    if (meta) righe.push(p(fraseMeta(vecchia ? null : pos)));
+    if (meta) { righe.push(p(fraseMeta(vecchia ? null : pos))); if (!vecchia) { const d = C.direzione(pos, meta); breve = `${metri(d.metri)} a ${d.verso}`; } }
     quando = `Precisione GPS dichiarata ${Math.round(pos.precisione)} m, aggiornata ${eta(ms)} fa.`;
   }
   if (meta && pos && guardia !== null) linea.setLatLngs([[pos.lat, pos.lon], [meta.lat, meta.lon]]).addTo(mappa); else linea.remove();
-  scriviStato(righe, quando);
+  scriviStato(righe, quando, breve, classe);
   $('b-segui').hidden = !!meta;
   $('b-versione').hidden = !aggiornamento; $('b-meta').hidden = !meta;
   $('b-bussola').hidden = !mancaBussola();
@@ -281,7 +307,9 @@ function aggiornaStato() {
   box.className = classe;
 }
 /** Riscrive il testo solo se cambia, per non disturbare i lettori di schermo. */
-function scriviStato(righe, quando) {
+function scriviStato(righe, quando, breve, classe = '') {
+  if ($('stato-breve').textContent !== breve) $('stato-breve').textContent = breve;
+  $('b-stato').className = classe + (erroreGps || aggiornamento || Object.values(avvisi).some(Boolean) ? ' avviso' : '');
   const nuovo = h('div', {}, ...righe);
   if (nuovo.textContent !== $('stato-testo').textContent) $('stato-testo').replaceChildren(...nuovo.childNodes);
   $('stato-eta').textContent = quando;
@@ -329,7 +357,7 @@ function fraseMeta(da) {
 function vaiA(x, nome, errore) {
   meta = { lat: x.lat, lon: x.lon, nome, errore };
   traguardo.setLatLng([x.lat, x.lon]).addTo(mappa);
-  chiudi();
+  chiudi(); mostraStato(true);
   attivaBussola();
   if (guardia === null) avviaGps();
   if (pos) mappa.fitBounds([[pos.lat, pos.lon], [x.lat, x.lon]], { maxZoom: 19, paddingTopLeft: [50, 270], paddingBottomRight: [50, 60] }); else mappa.setView([x.lat, x.lon], 18);
@@ -359,7 +387,7 @@ function seguiConfine(i, da = null) {
   const tutti = C.verticiGiro(ar, i), ripreso = tutti.find(v => D.chiaveVertice(v) === da);
   giro = { i, tutti, v: null, auto: !ripreso && !posizioneBuona(), libera: false, fermo: false };
   giro.v = ripreso ?? tappaVicina();
-  document.body.classList.add('giro'); $('giro').hidden = false; segni.remove();
+  mostraStato(true); document.body.classList.add('giro'); $('giro').hidden = false; segni.remove();
   attivaBussola(); // subito: su iPhone il permesso si può chiedere solo durante il tocco
   if (guardia === null) avviaGps();
   vaiTappa(giro.v);
@@ -430,7 +458,7 @@ function esciGiro() {
 
 function statoGiro() {
   const t = tappe(), e = esitoDi(giro.v), c = contaEsiti(t), righe = [p(`Vertice ${t.indexOf(giro.v) + 1} di ${t.length}${e ? `: ${D.ESITI[e]}` : ''}`, 'forte')];
-  let quando = '';
+  let quando = '', breve = `Vertice ${t.indexOf(giro.v) + 1}: ${guardia === null ? 'posizione spenta' : !pos ? 'cerco la posizione' : 'posizione vecchia'}`;
   if (c.finito) righe.push(p(`Giro completo: ${c.testo.replace(/, 0 da controllare$/, '')}.`), nota(AVVERTENZA));
   if (erroreGps) righe.push(p(erroreGps, 'errore'));
   if (guardia === null) righe.push(azioni(bottone('Attiva la posizione', () => avviaGps(), 'primo')));
@@ -438,14 +466,15 @@ function statoGiro() {
   else if (!posizioneBuona()) righe.push(p('Posizione vecchia: attendi quella nuova.', 'errore'));
   else {
     const d = C.direzione(pos, giro.v), errore = Math.max(pos.precisione, C.GPS_MINIMO) + utente.opz.margine, vicino = d.metri <= errore;
-    righe.push(p(vicino ? `Cerca qui, nel raggio di ${Math.round(errore)} m` : `${metri(d.metri)} a ${d.verso}`, 'misura'));
+    breve = vicino ? `Cerca qui, nel raggio di ${Math.round(errore)} m` : `${metri(d.metri)} a ${d.verso}`;
+    righe.push(p(breve, 'misura'));
     const l = C.piuVicino(C.latiDi(ar, giro.i), pos.lat, pos.lon);
     righe.push(nota(vicino ? `Sulla mappa il vertice è a ${metri(d.metri)}, verso ${d.verso}.`
       : l.metri <= errore ? `Sei vicino alla linea di confine: errore possibile ${Math.round(errore)} m.` : `Linea di confine a circa ${metri(l.metri)}, verso ${C.direzione(pos, l).verso}.`));
     quando = `Precisione GPS dichiarata ${Math.round(pos.precisione)} m, aggiornata ${eta(Date.now() - pos.quando)} fa.`;
   }
   if (pos && guardia !== null) linea.setLatLngs([[pos.lat, pos.lon], [giro.v.lat, giro.v.lon]]).addTo(mappa); else linea.remove();
-  scriviStato(righe, quando);
+  scriviStato(righe, quando, breve);
   for (const b of $('stato-azioni').children) b.hidden = b.id !== 'b-bussola' || !mancaBussola();
   $('stato-azioni').hidden = !mancaBussola();
   giraFreccia(); $('stato').className = '';
@@ -937,6 +966,7 @@ $('b-altro').onclick = alterna('altro', () => {
   const c = ar.testa;
   apri('altro', 'Altro', offline, azioni(bottone('Copie di sicurezza', pannelloCopie, daCopiare() ? 'primo' : '')),
     daCopiare() && nota('Da fare: ci sono modifiche da salvare anche fuori dall\'app.'),
+    rigaAggiornamenti(),
     !installata && nota('iPhone: in Safari tocca Condividi, poi "Aggiungi alla schermata Home". La prima volta apri l\'icona con internet: i dati salvati in Safari possono non passare all\'icona.'),
     h('h3', {}, 'Avviso vicino al confine'),
     h('div', { className: 'riga' }, campo('Fascia (m)', num('fascia', 200)), campo('Errore della mappa (m)', num('margine', 100))),
@@ -990,15 +1020,40 @@ function ripara() {
   navigator.serviceWorker.controller.postMessage('ripara', [c.port2]);
 }
 
+/** Chiede al sito se c'è una versione nuova: da sola al massimo una volta al minuto. true se è pronta da attivare. */
+let registrazione = null, ultimaRicerca = 0;
+async function cercaAggiornamenti(subito = false) {
+  if (!registrazione || (!subito && Date.now() - ultimaRicerca < 60e3)) return !!aggiornamento;
+  ultimaRicerca = Date.now();
+  await registrazione.update();
+  const w = registrazione.installing;
+  if (w) await new Promise(ok => { const f = () => { if (w.state !== 'installing') ok(); }; w.addEventListener('statechange', f); f(); });
+  if (w?.state === 'redundant') throw Error('download non completato');
+  return !!registrazione.waiting;
+}
+
+function rigaAggiornamenti() {
+  const esito = h('div', { role: 'status' });
+  const pronta = () => esito.replaceChildren(p('C\'è una versione nuova. I tuoi dati restano.', 'forte'), azioni(bottone('Aggiorna adesso', () => (registrazione.waiting ?? aggiornamento)?.postMessage('attiva'), 'primo')));
+  const cerca = bottone('Cerca aggiornamenti', async () => {
+    cerca.disabled = true; esito.replaceChildren(p('Cerco una versione nuova'));
+    try { if (await cercaAggiornamenti(true)) pronta(); else esito.replaceChildren(p('Hai già l\'ultima versione.')); } catch (e) { console.warn(e); esito.replaceChildren(p('Non riesco a controllare: serve internet. Riprova.', 'errore')); }
+    cerca.disabled = false;
+  });
+  if (aggiornamento) pronta();
+  return h('div', {}, azioni(cerca), esito);
+}
+
 /** Al primo avvio attende la copia locale, così i dati si scaricano una volta sola. */
 async function preparaOffline() {
   const sw = navigator.serviceWorker;
   if (!sw) return;
   const avevo = !!sw.controller;
-  let ricarico = false;
-  sw.addEventListener('controllerchange', () => { if (avevo && !ricarico) { ricarico = true; location.reload(); } });
+  let ricarico = false, controllata = avevo; // il primo controllo arriva con l'installazione: solo dai successivi si ricarica
+  sw.addEventListener('controllerchange', () => { if (!controllata) controllata = true; else if (!ricarico) { ricarico = true; location.reload(); } });
   let reg;
   try { reg = await sw.register('sw.js', { updateViaCache: 'none' }); } catch (e) { console.warn('Copia offline non aggiornata:', e); return; }
+  registrazione = reg; ultimaRicerca = Date.now();
   const pronta = w => { if (sw.controller) { aggiornamento = w; aggiornaStato(); } };
   if (reg.waiting) pronta(reg.waiting);
   reg.addEventListener('updatefound', () => {

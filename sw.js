@@ -1,3 +1,4 @@
+// versione: 7416ff068e2a
 // Copia locale completa dell'app. Una versione nuova sostituisce la vecchia solo se è arrivata tutta e
 // intatta: un sito spento o una rete scarsa non toccano la copia già salvata.
 importScripts('elenco.js');
