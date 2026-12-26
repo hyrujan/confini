@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#12614a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Confini">
+<title>Confini catastali</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/192.png">
+<link rel="apple-touch-icon" href="icone/180.png">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="stile.css">
+</head><body>
+<div id="mappa"></div>
+<section id="stato" aria-label="Situazione"><div id="stato-testo" role="status">Caricamento</div>
+ <div id="bussola" hidden><div id="freccia" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 3 33 36 20 28 7 36Z"/></svg></div><span id="bussola-testo"></span></div>
+ <div id="stato-azioni" class="azioni" hidden><button id="b-meta" hidden>Togli la direzione</button><button id="b-bussola" hidden>Attiva la bussola</button><button id="b-copia" hidden>Salva una copia</button><button id="b-versione" class="primo" hidden>Nuova versione pronta: aggiorna</button></div>
+ <div id="stato-eta" class="nota"></div></section>
+<div id="suggerimento" hidden>Avvicina la mappa per vedere le particelle</div>
+<section id="pannello" hidden aria-label="Dettagli"></section>
+<nav>
+ <button id="b-gps">Dove sono</button>
+ <button id="b-cerca">Cerca</button>
+ <button id="b-mie">Le mie</button>
+ <button id="b-punti">Punti</button>
+ <button id="b-altro">Altro</button>
+</nav>
+<script src="lib/leaflet.js"></script>
+<script src="elenco.js"></script>
+<script type="module" src="app.js"></script>
+</body></html>

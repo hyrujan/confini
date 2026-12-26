@@ -1,0 +1,64 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden}
+body{font:17px/1.4 system-ui,sans-serif;color:#1c2b26;background:#f6f4ec;display:flex;flex-direction:column;height:100dvh}
+#mappa{flex:1;min-height:0;background:#f6f4ec;z-index:0}
+#mappa canvas{pointer-events:none}
+#stato{position:absolute;z-index:2;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));max-width:560px;background:#fff;border-radius:10px;
+ padding:10px 12px;box-shadow:0 1px 6px #0005;border-left:8px solid #7d8d87;max-height:45dvh;overflow:auto}
+#stato.dentro{border-color:#12614a}#stato.fascia{border-color:#d98200}#stato.incerto{border-color:#c62828}#stato.fuori{border-color:#33475b}
+#stato p{margin:4px 0 0}#stato p:first-child{margin:0}
+#suggerimento{position:absolute;z-index:1;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:#1c2b26;color:#fff;
+ padding:6px 12px;border-radius:16px;font-size:15px;white-space:nowrap}
+nav{display:flex;background:#12614a;padding-bottom:env(safe-area-inset-bottom);z-index:3}
+nav button{flex:1;min-width:0;padding:0 2px;height:58px;border:0;border-radius:0;background:none;color:#fff;font-size:15px;font-weight:600}
+nav button[aria-pressed=true]{background:#0b4131}
+#pannello{position:absolute;z-index:2;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));max-height:56dvh;overflow:auto;background:#fff;
+ padding:14px 16px;border-radius:14px 14px 0 0;box-shadow:0 -2px 10px #0004;overscroll-behavior:contain}
+@media(min-width:760px){#pannello{left:8px;right:auto;width:420px;bottom:66px;border-radius:14px}}
+h2{font-size:20px;margin:0 44px 8px 0}h3{font-size:17px;margin:18px 0 6px}
+p{margin:6px 0}.nota{font-size:15px;color:#4c5c56}.errore{color:#a31515;font-weight:600}.forte{font-weight:700}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:46px;padding:8px 14px;border:1px solid #7d8d87;border-radius:8px;background:#fff;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.5}
+.primo{background:#12614a;border-color:#12614a;color:#fff;font-weight:600}
+.pericolo{color:#a31515;border-color:#a31515}
+.azioni{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chiudi{position:sticky;top:0;float:right;min-width:46px;margin:-4px -6px 0 0;border:0;font-size:24px;line-height:1;background:#fff}
+label{display:block;margin:10px 0 0;font-size:15px}
+input,select,textarea{display:block;width:100%;min-height:46px;margin-top:3px;padding:8px 10px;border:1px solid #7d8d87;border-radius:8px;background:#fff;font-size:17px}
+label.spunta{display:flex;align-items:center;gap:10px;font-size:17px}label.spunta input{width:24px;min-height:24px;margin:0;flex:none}
+.riga{display:flex;gap:10px}.riga>*{flex:1;min-width:0}
+ul{list-style:none;margin:8px 0;padding:0}li{border-top:1px solid #dde4e1}
+li button{width:100%;border:0;border-radius:0;text-align:left;padding:10px 2px;background:none}
+li small{display:block;color:#4c5c56;font-size:14px}
+.numeri{display:flex;flex-wrap:wrap;gap:6px}.numeri button{padding:6px 12px}
+:focus-visible{outline:3px solid #e0a100;outline-offset:1px}
+.segno{display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;background:#7a2d8f;color:#fff;font:700 14px system-ui;box-shadow:0 0 3px #000}
+.leaflet-control-attribution{font-size:10px}
+#bussola{display:flex;align-items:center;gap:12px;margin-top:6px;font-size:15px}
+#freccia{width:64px;height:64px;flex:none}#freccia svg{width:100%;height:100%;fill:#c2185b;stroke:#fff;stroke-width:1}
+nav button.avviso::after{content:'';display:inline-block;width:11px;height:11px;margin-left:4px;border-radius:50%;background:#ffc933}
+.foto{display:flex;flex-wrap:wrap;gap:8px}.foto button{padding:0;overflow:hidden;min-height:0}.foto img{display:block;width:92px;height:92px;object-fit:cover}
+.foto-intera{display:block;width:100%;border-radius:8px}
+.misura{font-size:22px;font-weight:700}
+.lettera{background:none;border:0;box-shadow:none;font:800 18px system-ui;color:#4a148c;padding:0 2px;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 4px #fff}
+.lettera::before{display:none}
+/* Uso nel bosco: leggibile al sole, comodo con i guanti */
+.bosco{font-size:20px;color:#000}
+.bosco .nota,.bosco li small{font-size:17px;color:#222}
+.bosco button,.bosco input,.bosco select{min-height:58px;font-size:20px;border-width:2px;border-color:#33413c}
+.bosco .primo{border-color:#0b4131;background:#0b4131}.bosco .pericolo{border-color:#a31515}
+.bosco label{font-size:18px}.bosco h2{font-size:23px;margin-right:60px}.bosco h3{font-size:20px}
+.bosco li button{border:0}.bosco .chiudi{min-width:58px;border:0;font-size:32px}
+.bosco nav{background:#0b4131}.bosco nav button{height:72px;min-height:72px;font-size:17px;border:0;line-height:1.15}
+.bosco nav button[aria-pressed=true]{background:#000}
+.bosco #pannello{bottom:calc(72px + env(safe-area-inset-bottom))}.bosco #suggerimento{bottom:calc(98px + env(safe-area-inset-bottom));font-size:17px}
+.bosco #stato{border-left-width:12px}.bosco label.spunta{font-size:19px}.bosco label.spunta input{width:32px;min-height:32px}
+.bosco .misura{font-size:26px}.bosco #freccia{width:84px;height:84px}
+.con-pannello #stato .nota,.con-pannello #stato-azioni,.con-pannello #bussola{display:none!important}
+#pannello.basso{max-height:42dvh}
+@media(max-width:759px){.con-pannello #stato{max-height:24dvh}}
+.pallino{display:inline-block;width:18px;height:18px;border-radius:50%;margin-right:9px;vertical-align:-3px;flex:none}
+.colori{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px}.colori label{display:flex;align-items:center;margin:0;min-height:46px;font-size:inherit}
+.colori input{width:24px;min-height:24px!important;margin:0 9px 0 0;flex:none}label.spunta small{display:block;color:#4c5c56;font-size:14px}
