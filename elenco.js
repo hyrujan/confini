@@ -1,8 +1,8 @@
 // Generato da: python catasto.py pacchetto
 self.ELENCO={
- "versione": "7416ff068e2a",
+ "versione": "7bd5dd36681d",
  "file": {
-  "app.js": "a824c7f1b9106dd1416d66718bf3f575ec61122c812c32f4206aa4c9bc129368",
+  "app.js": "6d0bb4346cf9b9cb8c7c63f98e7c6097c5e3634838414f004e680d6d8206e0e3",
   "calcoli.js": "edd5d96b2917be5677b0b3c40014733034b78c4fc345d28ca99f4f5ee2a29f08",
   "copia.js": "d244ee8c5b98254c2a36e6497265f04d651f7edd55a5390029ea73116c8547f1",
   "dati/confini.dat": "68924907f7fd660b4110ad164b608be5e432bd312e509ec532390f299764b89e",
@@ -11,11 +11,11 @@ self.ELENCO={
   "icone/180.png": "0b700d1e9846f428f31093158340986e9bfe8b4848fb5c72805fcf3517e67d55",
   "icone/192.png": "1967a7d260520d862c851ea001879c168def416fbe110332caaa48249d3f1a02",
   "icone/512.png": "2559acde3b5b641dc84df9a1974694a6e30ab206da11fd84e000f1b5d0f62b82",
-  "index.html": "836c0725a02b12bc05e2241e756c1efd2628a59e121933a043073b0687b7c2bc",
+  "index.html": "5d53902deb48f5d0696aee94bd623f02ee75bd8fd4e4b804b7375cbfa35fbcae",
   "lib/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
   "lib/leaflet.js": "dc71f8a6880bc3ca1bd9fa8dc5f1af48c702dc510b0a78240a07c5feed7ce935",
   "manifest.webmanifest": "a363f0a61a1baa54d2bc368a53627912fd5eed5555aedd04f7e767730068fda7",
   "mappa.js": "d4206a1416eb25f476dca9deb906ba9917dc676ef10151c7bd9cfd73df8c9f5a",
-  "stile.css": "c67848f38d8e5c167ba60b824840f4b34315be3d1725c3bc874d237ab08689f9"
+  "stile.css": "d954fb06bd04fb8a797fcfeb78bd0306820988722064f236b3c8d8357aada080"
  }
 };

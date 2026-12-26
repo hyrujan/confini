@@ -31,7 +31,7 @@ const nomeDi = i => utente.mie[C.riferimento(ar, i)]?.nome || `particella ${ar.n
 
 // ---------- Mappa ----------
 const mappa = L.map('mappa', { zoomControl: false, maxZoom: 21, minZoom: 10, zoomSnap: 0.5, attributionControl: true }).setView([44.53, 9.62], 12);
-mappa.attributionControl.setPrefix(false).addAttribution('Confini: Agenzia delle Entrate, CC BY 4.0');
+mappa.attributionControl.setPrefix(false).addAttribution('Confini: Agenzia Entrate CC BY 4.0');
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(mappa);
 const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   { maxZoom: 21, maxNativeZoom: 18, attribution: 'Immagini © Esri' });
@@ -85,11 +85,32 @@ mappa.on('click', e => {
   else { scegli(-1); apri('vuoto', 'Nessuna particella', p('Strada, acqua o fuori dai comuni caricati.')); }
 });
 
+/** Schermo largo o telefono in orizzontale: riquadro e scheda stanno di lato invece che sopra e sotto. */
+const diLato = () => innerWidth >= 760 || matchMedia('(orientation: landscape) and (max-height: 500px) and (min-width: 560px)').matches;
+/** Quanti pixel di mappa sono coperti su ogni lato da riquadro, linguetta e scheda. */
+function coperto() {
+  const m = $('mappa').getBoundingClientRect(), c = { su: 0, giu: 0, sx: 0, dx: 0 };
+  for (const id of ['stato', 'b-stato', 'pannello']) {
+    const r = $(id).getBoundingClientRect();
+    if (!r.width) continue;
+    if (diLato()) { if (id !== 'b-stato') c.sx = Math.max(c.sx, r.right - m.left); } else if (id === 'pannello') c.giu = m.bottom - r.top; else c.su = Math.max(c.su, r.bottom - m.top);
+  }
+  return c;
+}
+const margini = (n = 40) => { const c = coperto(); return { paddingTopLeft: [c.sx + n, c.su + n], paddingBottomRight: [c.dx + n, c.giu + n] }; };
+let eraDiLato = diLato();
+addEventListener('resize', () => setTimeout(() => { // telefono girato: si inquadra di nuovo ciò che si stava guardando
+  if (!ar || diLato() === eraDiLato) return;
+  eraDiLato = diLato(); mappa.invalidateSize({ pan: false });
+  if (metro && aperto === 'metro') disegnaMetro(); else if (giro && !aperto) inquadraTappa(); else if (vista.scelta >= 0) scegli(vista.scelta, true);
+}, 250));
+
 /** Porta un punto al centro della parte di mappa non coperta dal pannello. */
 function mostra(x) {
   seguo = false;
   mappa.setView([x.lat, x.lon], 19, { animate: false });
-  if (innerWidth < 760) mappa.panBy([0, ($('pannello').offsetHeight - $('stato').offsetHeight) / 2], { animate: false });
+  const c = coperto();
+  mappa.panBy([(c.dx - c.sx) / 2, (c.giu - c.su) / 2], { animate: false });
 }
 
 /** Nel metro: sceglie il vertice accanto al punto toccato, sulla mappa o sul segno di un punto salvato. */
@@ -104,7 +125,7 @@ function scegli(i, inquadra = false) {
   if (inquadra && i >= 0) {
     const [s, o, n, e] = C.riquadroDi(ar, i);
     seguo = false;
-    mappa.fitBounds([[s, o], [n, e]], { maxZoom: 19, paddingTopLeft: [30, 130], paddingBottomRight: [30, Math.round(innerHeight * 0.58)] });
+    mappa.fitBounds([[s, o], [n, e]], { maxZoom: 19, ...(diLato() ? { paddingTopLeft: [Math.min(420, innerWidth * 0.38) + 30, 30], paddingBottomRight: [30, 30] } : { paddingTopLeft: [30, 90], paddingBottomRight: [30, Math.round(innerHeight * 0.38) + 20] }) }); // la scheda si apre subito dopo
   }
   strato.ridisegna();
 }
@@ -231,7 +252,8 @@ addEventListener('online', () => cercaAggiornamenti().catch(() => {}));
 
 // ---------- Riquadro in alto ----------
 function mostraStato(si) {
-  document.body.classList.toggle('stato-chiuso', !si); $('stato').style.transform = '';
+  if ($('pannello').hidden) document.body.classList.toggle('stato-chiuso', !si);
+  document.body.classList.toggle('stato-forzato', si && !$('pannello').hidden); $('stato').style.transform = '';
   if (giro && !giro.libera && !aperto) inquadraTappa();
 }
 $('b-nascondi').onclick = () => mostraStato(false);
@@ -263,13 +285,12 @@ const FRASI = {
 
 function aggiornaStato() {
   const box = $('stato'), righe = [];
-  let classe = '', quando = '', breve = 'Mostra il riquadro';
+  let classe = '', quando = '', breve = 'C\'è un avviso';
   if (!ar) return;
   if (giro) return statoGiro();
   for (const t of Object.values(avvisi)) if (t) righe.push(p(t, 'errore'));
   if (erroreGps) righe.push(p(erroreGps, 'errore'));
   if (guardia === null) {
-    if (!erroreGps) righe.push(p('Tocca "Dove sono" per vedere in quale particella ti trovi.'));
     if (meta) righe.push(p(fraseMeta(null)));
   } else if (!pos) { breve = 'Cerco la posizione'; if (!erroreGps) righe.push(p(breve)); } else {
     const ms = Date.now() - pos.quando, vecchia = ms > VECCHIA;
@@ -294,29 +315,28 @@ function aggiornaStato() {
       } else if (qui.length) righe.push(p(`Confine più vicino a circa ${metri(Math.min(...qui.map(i => C.piuVicino(C.latiDi(ar, i), pos.lat, pos.lon).metri)))}.`));
     }
     if (meta) { righe.push(p(fraseMeta(vecchia ? null : pos))); if (!vecchia) { const d = C.direzione(pos, meta); breve = `${metri(d.metri)} a ${d.verso}`; } }
-    quando = `Precisione GPS dichiarata ${Math.round(pos.precisione)} m, aggiornata ${eta(ms)} fa.`;
+    quando = `GPS: precisione ${Math.round(pos.precisione)} m, ${eta(ms)} fa.`;
   }
   if (meta && pos && guardia !== null) linea.setLatLngs([[pos.lat, pos.lon], [meta.lat, meta.lon]]).addTo(mappa); else linea.remove();
   scriviStato(righe, quando, breve, classe);
-  $('b-segui').hidden = !!meta;
-  $('b-versione').hidden = !aggiornamento; $('b-meta').hidden = !meta;
+  $('b-meta').hidden = !meta;
   $('b-bussola').hidden = !mancaBussola();
   $('stato-azioni').hidden = [...$('stato-azioni').children].every(b => b.hidden);
-  $('b-altro').classList.toggle('avviso', daCopiare());
+  $('b-altro').classList.toggle('avviso', daCopiare() || !!aggiornamento);
   giraFreccia();
   box.className = classe;
 }
 /** Riscrive il testo solo se cambia, per non disturbare i lettori di schermo. */
 function scriviStato(righe, quando, breve, classe = '') {
+  document.body.classList.toggle('stato-vuoto', !righe.length); // niente da dire: tutto lo schermo alla mappa
   if ($('stato-breve').textContent !== breve) $('stato-breve').textContent = breve;
-  $('b-stato').className = classe + (erroreGps || aggiornamento || Object.values(avvisi).some(Boolean) ? ' avviso' : '');
+  $('b-stato').className = classe + (erroreGps || Object.values(avvisi).some(Boolean) ? ' avviso' : '');
   const nuovo = h('div', {}, ...righe);
   if (nuovo.textContent !== $('stato-testo').textContent) $('stato-testo').replaceChildren(...nuovo.childNodes);
   $('stato-eta').textContent = quando;
 }
 setInterval(() => { if (guardia !== null && document.visibilityState === 'visible') aggiornaStato(); }, 1000);
 
-$('b-versione').onclick = () => aggiornamento?.postMessage('attiva');
 $('b-meta').onclick = () => { meta = null; traguardo.remove(); aggiornaStato(); };
 $('b-bussola').onclick = async () => { await attivaBussola(); if (!bussolaAttiva) alert('Bussola non consentita. Chiudi l\'app, riaprila e scegli Consenti quando chiede movimento e orientamento.'); };
 
@@ -360,18 +380,12 @@ function vaiA(x, nome, errore) {
   chiudi(); mostraStato(true);
   attivaBussola();
   if (guardia === null) avviaGps();
-  if (pos) mappa.fitBounds([[pos.lat, pos.lon], [x.lat, x.lon]], { maxZoom: 19, paddingTopLeft: [50, 270], paddingBottomRight: [50, 60] }); else mappa.setView([x.lat, x.lon], 18);
+  if (pos) mappa.fitBounds([[pos.lat, pos.lon], [x.lat, x.lon]], { maxZoom: 19, ...margini(50) }); else mappa.setView([x.lat, x.lon], 18);
   seguo = false;
   aggiornaStato();
 }
 
 // ---------- Segui il confine ----------
-$('b-segui').onclick = () => {
-  const qui = posizioneBuona() ? mieIndici.filter(i => C.dentro(ar, i, pos.lat, pos.lon)) : [], tra = qui.length === 1 ? qui : mieIndici;
-  if (tra.length === 1) return seguiConfine(tra[0]);
-  apri('segui', 'Quale confine vuoi seguire?', tra.length ? h('ul', {}, tra.map(i => { const rif = C.riferimento(ar, i); return h('li', {}, bottone(nomeParticella(rif, utente.mie[rif]), () => seguiConfine(i))); })) : '',
-    p(tra.length ? 'Per un\'altra particella, cercala o toccala sulla mappa.' : 'Cerca la tua particella o toccala sulla mappa, poi scegli "Segui il confine".'), azioni(bottone('Cerca una particella', () => $('b-cerca').click(), tra.length ? '' : 'primo')));
-};
 const posizioneBuona = () => !!pos && guardia !== null && Date.now() - pos.quando <= VECCHIA;
 const esitoDi = v => utente.vertici[D.chiaveVertice(v)]?.esito;
 const daVisitare = tutti => tutti.filter(v => v.principale || esitoDi(v));
@@ -410,42 +424,70 @@ function vaiTappa(v) {
 
 function inquadraTappa() {
   mappa.invalidateSize({ pan: false });
-  const l = [[giro.v.lat, giro.v.lon], ...(posizioneBuona() ? [[pos.lat, pos.lon]] : [])];
-  mappa.fitBounds(L.latLngBounds(l), { maxZoom: 19, animate: false, paddingTopLeft: [45, $('stato').offsetHeight + 45], paddingBottomRight: [45, 45] });
+  const l = [[giro.v.lat, giro.v.lon], ...(pos && guardia !== null ? [[pos.lat, pos.lon]] : [])];
+  mappa.fitBounds(L.latLngBounds(l), { maxZoom: 19, animate: false, ...margini() });
 }
 
 function posizioneNelGiro() {
   if (aperto) return;
   if (giro.auto) { giro.auto = false; return vaiTappa(tappaVicina()); } // prima posizione: si parte dal vertice più vicino
-  const q = mappa.latLngToContainerPoint([pos.lat, pos.lon]), s = mappa.getSize();
-  if (!giro.libera && !inZoom && (q.x < 20 || q.x > s.x - 20 || q.y < $('stato').offsetHeight + 15 || q.y > s.y - 20)) inquadraTappa();
+  const q = mappa.latLngToContainerPoint([pos.lat, pos.lon]), s = mappa.getSize(), c = coperto();
+  if (!giro.libera && !inZoom && (q.x < c.sx + 15 || q.x > s.x - 15 || q.y < c.su + 15 || q.y > s.y - 15)) inquadraTappa();
 }
 
 function passo(n) {
-  const t = tappe(); giro.auto = false;
+  giro.auto = false;
+  if (n > 0 && esitoDi(giro.v)) { const v = prossimaDaControllare(); if (v) return vaiTappa(v); }
+  const t = tappe();
   vaiTappa(t[(t.indexOf(giro.v) + n + t.length) % t.length]);
 }
 
-/** Segna l'esito e passa al prossimo vertice da controllare. Ritoccando lo stesso esito lo si toglie. */
+function prossimaDaControllare() {
+  const t = giro.tutti.filter(x => x === giro.v || (x.principale && !esitoDi(x)));
+  return t.length > 1 ? t[(t.indexOf(giro.v) + 1) % t.length] : null;
+}
+
+/** Segna l'esito. Se trovato resta qui, per la foto; se non trovato passa al prossimo. Ritoccando lo stesso esito lo si toglie. */
 async function segnaEsito(esito) {
   const g = giro, v = g.v, k = D.chiaveVertice(v), togli = esitoDi(v) === esito;
   if (g.fermo) return;
   g.fermo = true; g.auto = false; disegnaGiro();
   const ok = await salva(d => { if (togli) delete d.vertici[k]; else d.vertici[k] = { esito, mod: Date.now() }; });
   setTimeout(() => { g.fermo = false; if (giro === g) disegnaGiro(); }, 700); // un doppio tocco non deve segnare anche il vertice dopo
-  if (!ok || togli || giro !== g || g.v !== v) return;
-  const t = g.tutti.filter(x => x === v || (x.principale && !esitoDi(x))), n = t.indexOf(v);
-  if (t.length > 1) vaiTappa(t[(n + 1) % t.length]);
+  if (!ok || togli || esito === 'trovato' || giro !== g || g.v !== v) return;
+  const dopo = prossimaDaControllare();
+  if (dopo) vaiTappa(dopo);
 }
+
+/** Le foto di un vertice stanno in un punto salvato, così si ritrovano in "Punti" e nelle copie di sicurezza. */
+const puntoDi = v => 'v' + D.chiaveVertice(v).replace(/[^\d]/g, '-');
+let fotoPer = null, salvoFoto = false;
+function scattaFoto() { fotoPer = { v: giro.v, i: giro.i, n: tappe().indexOf(giro.v) + 1 }; $('foto-giro').click(); }
+$('foto-giro').onchange = async () => {
+  const f = $('foto-giro').files[0], per = fotoPer; $('foto-giro').value = '';
+  if (!f || !per) return;
+  salvoFoto = true; if (giro) disegnaGiro();
+  try {
+    const sha = await D.salvaFoto(await riduci(f)), id = puntoDi(per.v), ora = Date.now();
+    await salva(d => {
+      const x = d.punti[id] ??= { lat: per.v.lat, lon: per.v.lon, precisione: null, tipo: 'cippo', nome: `Vertice ${per.n}, fg. ${ar.foglio[per.i]} part. ${ar.numeri[per.i]}`, note: '', foto: [], quando: ora };
+      if (!x.foto.includes(sha)) x.foto.push(sha);
+      x.mod = ora;
+    });
+  } catch (e) { alert(`Foto non salvata: ${e?.message || e}`); }
+  salvoFoto = false; if (giro) disegnaGiro();
+};
 
 function disegnaGiro() {
   vista.giro = tappe().map(v => ({ lat: v.lat, lon: v.lon, esito: esitoDi(v) })); strato.ridisegna();
   const e = esitoDi(giro.v), trovati = tappe().filter(v => v !== giro.v && esitoDi(v) === 'trovato');
   const b = (t, f, classe, premuto) => { const x = bottone(t, f, classe); if (premuto !== undefined) { x.setAttribute('aria-pressed', String(premuto)); x.disabled = giro.fermo; } return x; };
-  $('giro').replaceChildren(b('Trovato', () => segnaEsito('trovato'), 'si', e === 'trovato'), b('Non trovato', () => segnaEsito('assente'), 'no', e === 'assente'),
-    b('Indietro', () => passo(-1)), b('Prossimo', () => passo(1)),
-    ...(trovati.length > 1 ? [b('Usa il metro', () => { const [x, y] = C.segniMigliori(trovati, giro.v); pannelloMetro(giro.v, giro.i); [metro.a, metro.b] = [x, y]; mostraMetro(); })] : []),
-    b('Esci', esciGiro, trovati.length > 1 ? '' : 'largo'));
+  const quante = utente.punti[puntoDi(giro.v)]?.foto.length, foto = b(salvoFoto ? 'Salvo la foto' : quante ? `Foto (${quante})` : 'Foto', scattaFoto);
+  foto.disabled = salvoFoto;
+  $('giro').replaceChildren(b('Trovato', () => segnaEsito('trovato'), 'si', e === 'trovato'), e === 'trovato' ? foto : b('Non trovato', () => segnaEsito('assente'), 'no', e === 'assente'),
+    ...(trovati.length > 1 ? [b('Metro', () => { const [x, y] = C.segniMigliori(trovati, giro.v); pannelloMetro(giro.v, giro.i); [metro.a, metro.b] = [x, y]; mostraMetro(); })] : []),
+    b('Indietro', () => passo(-1)), b('Prossimo', () => passo(1)), b('Esci', esciGiro));
+  if (trovati.length < 2) for (const x of [...$('giro').children].slice(0, 2)) x.classList.add('mezzo');
 }
 
 function esciGiro() {
@@ -466,12 +508,12 @@ function statoGiro() {
   else if (!posizioneBuona()) righe.push(p('Posizione vecchia: attendi quella nuova.', 'errore'));
   else {
     const d = C.direzione(pos, giro.v), errore = Math.max(pos.precisione, C.GPS_MINIMO) + utente.opz.margine, vicino = d.metri <= errore;
-    breve = vicino ? `Cerca qui, nel raggio di ${Math.round(errore)} m` : `${metri(d.metri)} a ${d.verso}`;
+    breve = vicino ? `Cerca entro ${Math.round(errore)} m` : `${metri(d.metri)} a ${d.verso}`;
     righe.push(p(breve, 'misura'));
     const l = C.piuVicino(C.latiDi(ar, giro.i), pos.lat, pos.lon);
     righe.push(nota(vicino ? `Sulla mappa il vertice è a ${metri(d.metri)}, verso ${d.verso}.`
       : l.metri <= errore ? `Sei vicino alla linea di confine: errore possibile ${Math.round(errore)} m.` : `Linea di confine a circa ${metri(l.metri)}, verso ${C.direzione(pos, l).verso}.`));
-    quando = `Precisione GPS dichiarata ${Math.round(pos.precisione)} m, aggiornata ${eta(Date.now() - pos.quando)} fa.`;
+    quando = `GPS: precisione ${Math.round(pos.precisione)} m, ${eta(Date.now() - pos.quando)} fa.`;
   }
   if (pos && guardia !== null) linea.setLatLngs([[pos.lat, pos.lon], [giro.v.lat, giro.v.lon]]).addTo(mappa); else linea.remove();
   scriviStato(righe, quando, breve);
@@ -490,7 +532,7 @@ function sezione(titolo, ...figli) {
 }
 const BOTTONI = { cerca: 'b-cerca', mie: 'b-mie', punti: 'b-punti', altro: 'b-altro' };
 function apri(nome, titolo, ...figli) {
-  aperto = nome;
+  aperto = nome; document.body.classList.remove('stato-forzato');
   if (nome !== 'media') raccolta = null;
   if (nome !== 'metro') fineMetro();
   scelto.remove();
@@ -503,7 +545,7 @@ function apri(nome, titolo, ...figli) {
   suggerisci(); aggiornaStato();
 }
 function chiudi() {
-  aperto = ''; raccolta = null; scelto.remove(); fineMetro(); liberaFoto(); $('pannello').hidden = true;
+  aperto = ''; document.body.classList.remove('stato-forzato'); raccolta = null; scelto.remove(); fineMetro(); liberaFoto(); $('pannello').hidden = true;
   for (const b of Object.values(BOTTONI)) $(b).setAttribute('aria-pressed', 'false');
   if (vista.scelta >= 0 && !giro) scegli(-1);
   suggerisci(); aggiornaStato();
@@ -673,7 +715,7 @@ function disegnaMetro() {
   for (const [n, x] of [['A', a], ['B', b], ['V', v]]) if (x) L.circleMarker(q(x), { radius: 9, color: '#4a148c', weight: 4, fillColor: '#fff', fillOpacity: 1, interactive: false })
     .bindTooltip(n, { permanent: true, direction: 'top', className: 'lettera' }).addTo(stratoMetro);
   if (a && b) { const l = [a, b, v]; mappa.fitBounds([[Math.min(...l.map(x => x.lat)), Math.min(...l.map(x => x.lon))], [Math.max(...l.map(x => x.lat)), Math.max(...l.map(x => x.lon))]],
-    { maxZoom: 20, paddingTopLeft: [40, $('stato').offsetHeight + 45], paddingBottomRight: [40, innerWidth < 760 ? $('pannello').offsetHeight + 20 : 40] }); }
+    { maxZoom: 20, ...margini() }); }
 }
 
 const gruppiOrdinati = () => Object.entries(utente.gruppi).sort((a, b) => a[1].nome.localeCompare(b[1].nome, 'it', { numeric: true }));
@@ -964,9 +1006,10 @@ $('b-altro').onclick = alterna('altro', () => {
   } });
   const spunta = (t, checked, onchange) => h('label', { className: 'spunta' }, h('input', { type: 'checkbox', checked, onchange }), t);
   const c = ar.testa;
-  apri('altro', 'Altro', offline, azioni(bottone('Copie di sicurezza', pannelloCopie, daCopiare() ? 'primo' : '')),
+  const versione = rigaAggiornamenti();
+  apri('altro', 'Altro', aggiornamento && versione, offline, azioni(bottone('Copie di sicurezza', pannelloCopie, daCopiare() ? 'primo' : '')),
     daCopiare() && nota('Da fare: ci sono modifiche da salvare anche fuori dall\'app.'),
-    rigaAggiornamenti(),
+    !aggiornamento && versione,
     !installata && nota('iPhone: in Safari tocca Condividi, poi "Aggiungi alla schermata Home". La prima volta apri l\'icona con internet: i dati salvati in Safari possono non passare all\'icona.'),
     h('h3', {}, 'Avviso vicino al confine'),
     h('div', { className: 'riga' }, campo('Fascia (m)', num('fascia', 200)), campo('Errore della mappa (m)', num('margine', 100))),
@@ -1000,6 +1043,7 @@ async function eliminaTutto() {
     if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister();
     if (self.caches) for (const n of await caches.keys()) if (n.startsWith('confini-')) await caches.delete(n);
     mappa.off(); // non remove(): un'animazione in corso fallirebbe
+    document.body.className = '';
     document.body.replaceChildren(h('section', { id: 'stato' }, p('Tutto eliminato da questo dispositivo.', 'forte'), p('Ora puoi chiudere l\'app e togliere l\'icona. Riaprendola con internet verrà scaricata di nuovo.')));
   } catch (e) { alert(`Eliminazione non completata: ${e.message}`); }
 }
@@ -1021,7 +1065,7 @@ function ripara() {
 }
 
 /** Chiede al sito se c'è una versione nuova: da sola al massimo una volta al minuto. true se è pronta da attivare. */
-let registrazione = null, ultimaRicerca = 0;
+let registrazione = null, ultimaRicerca = 0, mostraVersione = null; // mostraVersione: aggiorna la scheda Altro se è aperta
 async function cercaAggiornamenti(subito = false) {
   if (!registrazione || (!subito && Date.now() - ultimaRicerca < 60e3)) return !!aggiornamento;
   ultimaRicerca = Date.now();
@@ -1040,8 +1084,9 @@ function rigaAggiornamenti() {
     try { if (await cercaAggiornamenti(true)) pronta(); else esito.replaceChildren(p('Hai già l\'ultima versione.')); } catch (e) { console.warn(e); esito.replaceChildren(p('Non riesco a controllare: serve internet. Riprova.', 'errore')); }
     cerca.disabled = false;
   });
+  mostraVersione = pronta;
   if (aggiornamento) pronta();
-  return h('div', {}, azioni(cerca), esito);
+  return h('div', {}, esito, azioni(cerca));
 }
 
 /** Al primo avvio attende la copia locale, così i dati si scaricano una volta sola. */
@@ -1054,7 +1099,7 @@ async function preparaOffline() {
   let reg;
   try { reg = await sw.register('sw.js', { updateViaCache: 'none' }); } catch (e) { console.warn('Copia offline non aggiornata:', e); return; }
   registrazione = reg; ultimaRicerca = Date.now();
-  const pronta = w => { if (sw.controller) { aggiornamento = w; aggiornaStato(); } };
+  const pronta = w => { if (sw.controller) { aggiornamento = w; aggiornaStato(); mostraVersione?.(); } };
   if (reg.waiting) pronta(reg.waiting);
   reg.addEventListener('updatefound', () => {
     const w = reg.installing;
@@ -1083,7 +1128,7 @@ try {
   ar = vista.ar = C.apriArchivio(await scarica('dati/confini.dat'));
   const r = ar.testa.riquadro.map(x => x / ar.scala);
   mappa.setMaxBounds([[r[0] - 0.05, r[1] - 0.05], [r[2] + 0.05, r[3] + 0.05]]);
-  try { vista.sfondo = apriSfondo(await scarica('dati/sfondo.dat')); mappa.attributionControl.addAttribution('© OpenStreetMap contributors'); } catch (e) { console.warn('Sfondo non disponibile:', e); }
+  try { vista.sfondo = apriSfondo(await scarica('dati/sfondo.dat')); mappa.attributionControl.addAttribution('© OpenStreetMap'); } catch (e) { console.warn('Sfondo non disponibile:', e); }
   try {
     const c = JSON.parse(new TextDecoder().decode(await scarica('dati/cippi.dat'))), nomi = Object.fromEntries(ar.testa.comuni.map(x => [x.codice, x.nome]));
     vista.cippi = c.punti.map(([cod, foglio, numero, particella, testo, tipo, lat, lon, fuori]) => ({ comune: nomi[cod], foglio, numero, particella, testo, tipo, lat, lon, fuori }))
@@ -1107,11 +1152,11 @@ try {
     const q = mieIndici.map(i => C.riquadroDi(ar, i));
     mappa.fitBounds([[Math.min(...q.map(x => x[0])), Math.min(...q.map(x => x[1]))], [Math.max(...q.map(x => x[2])), Math.max(...q.map(x => x[3]))]], { maxZoom: 18, padding: [30, 130] });
   }
-  suggerisci();
+  suggerisci(); document.body.classList.add('pronta');
   // Il telefono può chiudere l'app in tasca: un giro lasciato a metà riprende dal vertice dov'era.
   const g = await D.leggiVoce('giro').catch(() => null), i = g && Date.now() - g.quando < 12 * 3600e3 ? C.perRiferimento(ar, g.rif) : -1;
   if (i >= 0) seguiConfine(i, g.v);
 } catch (e) {
-  console.error(e);
+  console.error(e); document.body.classList.remove('stato-vuoto', 'stato-chiuso');
   $('stato-testo').replaceChildren(p('La mappa non si è aperta. Controlla internet e riprova.', 'errore'), nota(String(e?.message || e)), azioni(bottone('Riprova', () => location.reload(), 'primo')));
 }
