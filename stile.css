@@ -42,6 +42,7 @@ nav button.avviso::after{content:'';display:inline-block;width:11px;height:11px;
 .foto{display:flex;flex-wrap:wrap;gap:8px}.foto button{padding:0;overflow:hidden;min-height:0}.foto img{display:block;width:92px;height:92px;object-fit:cover}
 .foto-intera{display:block;width:100%;border-radius:8px}
 .misura{font-size:22px;font-weight:700}
+ol{margin:8px 0;padding-left:26px}ol li{border:0;margin:6px 0}
 .lettera{background:none;border:0;box-shadow:none;font:800 18px system-ui;color:#4a148c;padding:0 2px;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 4px #fff}
 .lettera::before{display:none}
 /* Uso nel bosco: leggibile al sole, comodo con i guanti */

@@ -372,7 +372,18 @@ export function segniMigliori(segni, v) {
 /** Lunghezza del nastro steso su un pendio per coprire `metri` in piano. */
 export const sulPendio = (metri, gradi) => metri / Math.cos(gradi * RAD);
 
-/** Vertici precedente e successivo sullo stesso anello del vertice più vicino a v. */
+/** Metri in piano coperti da più tratti di nastro, ognuno con la sua pendenza in gradi. */
+export const inPiano = tratti => tratti.reduce((s, t) => s + t.m * Math.cos(t.g * RAD), 0);
+
+/** Pendenza del lato lungo del telefono, da 0 a 90 gradi, comunque sia girato: `beta` va da -180 a 180. */
+export const pendenza = beta => Math.asin(Math.min(1, Math.abs(Math.sin(beta * RAD)))) / RAD;
+
+/** Come raggiungere sulla linea A-B il punto davanti a V, partendo dal segno più vicino. `verso`: si va verso l'altro segno. */
+export function piede({ lungo, base }) {
+  return Math.abs(lungo) <= Math.abs(base - lungo) ? { da: 'A', metri: Math.abs(lungo), verso: lungo >= 0 } : { da: 'B', metri: Math.abs(base - lungo), verso: lungo <= base };
+}
+
+/** Vertici precedente e successivo sullo stesso anello del vertice più vicino a v, a non meno di un metro. */
 export function verticiAccanto(ar, i, v) {
   let m = null;
   for (let a = ar.inizioA[i]; a < ar.inizioA[i + 1]; a++) {
@@ -383,7 +394,11 @@ export function verticiAccanto(ar, i, v) {
     }
   }
   const p = k => ({ lat: latDi(ar, m.da + k), lon: lonDi(ar, m.da + k) });
-  return [p((m.k + m.n - 1) % m.n), p((m.k + 1) % m.n)];
+  const verso = passo => { // salta i vertici quasi sovrapposti a v, inutili per misurare
+    for (let j = 1; j < m.n; j++) { const x = p((m.k + passo * j + m.n * j) % m.n); if (distanza(x, v) >= 1) return x; }
+    return p((m.k + passo + m.n) % m.n);
+  };
+  return [verso(-1), verso(1)];
 }
 
 /**

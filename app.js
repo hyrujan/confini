@@ -1,6 +1,7 @@
 import * as C from './calcoli.js';
 import * as D from './dati.js';
 import * as Copia from './copia.js';
+import { GUIDA } from './guida.js';
 import { Strato, ZOOM_PARTICELLE, apriSfondo, cippiVisibili } from './mappa.js';
 
 const $ = i => document.getElementById(i);
@@ -341,9 +342,14 @@ $('b-meta').onclick = () => { meta = null; traguardo.remove(); aggiornaStato(); 
 $('b-bussola').onclick = async () => { await attivaBussola(); if (!bussolaAttiva) alert('Bussola non consentita. Chiudi l\'app, riaprila e scegli Consenti quando chiede movimento e orientamento.'); };
 
 const mancaBussola = () => !!meta && !bussolaAttiva && 'DeviceOrientationEvent' in window && matchMedia('(pointer: coarse)').matches;
+/** Su iPhone il permesso si può chiedere solo durante un tocco. */
+async function permessoSensori() {
+  if (!('DeviceOrientationEvent' in window)) return false;
+  try { return !DeviceOrientationEvent.requestPermission || await DeviceOrientationEvent.requestPermission() === 'granted'; } catch { return false; }
+}
 async function attivaBussola() {
   if (bussolaAttiva || !('DeviceOrientationEvent' in window)) return;
-  try { if (DeviceOrientationEvent.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') return; } catch { return; }
+  if (!await permessoSensori()) return;
   bussolaAttiva = true;
   const senti = e => {
     const g = C.prua(e, screen.orientation?.angle ?? 0);
@@ -485,7 +491,7 @@ function disegnaGiro() {
   const quante = utente.punti[puntoDi(giro.v)]?.foto.length, foto = b(salvoFoto ? 'Salvo la foto' : quante ? `Foto (${quante})` : 'Foto', scattaFoto);
   foto.disabled = salvoFoto;
   $('giro').replaceChildren(b('Trovato', () => segnaEsito('trovato'), 'si', e === 'trovato'), e === 'trovato' ? foto : b('Non trovato', () => segnaEsito('assente'), 'no', e === 'assente'),
-    ...(trovati.length > 1 ? [b('Metro', () => { const [x, y] = C.segniMigliori(trovati, giro.v); pannelloMetro(giro.v, giro.i); [metro.a, metro.b] = [x, y]; mostraMetro(); })] : []),
+    ...(trovati.length > 1 ? [b('Metro', () => { pannelloMetro(giro.v, giro.i, C.segniMigliori(trovati, giro.v)); })] : []),
     b('Indietro', () => passo(-1)), b('Prossimo', () => passo(1)), b('Esci', esciGiro));
   if (trovati.length < 2) for (const x of [...$('giro').children].slice(0, 2)) x.classList.add('mezzo');
 }
@@ -653,69 +659,152 @@ function schedaVertice(v, i) {
 }
 
 // ---------- Metro ----------
+let ultimoMetro = null, nastro = 50; // ultimoMetro: chiudendo la scheda per sbaglio non si perdono le misure
+const cm = x => x.toFixed(2).replace('.', ',') + ' m';
+const numero = t => { const x = parseFloat(String(t).replace(',', '.')); return x > 0 ? x : 0; };
 function fineMetro() { metro = null; $('pannello').classList.remove('basso'); scegliSegno = null; stratoMetro.clearLayers(); if (vista.vertici) { vista.vertici = false; strato.ridisegna(); } }
 
-function pannelloMetro(v, i) {
-  const [a, b] = C.verticiAccanto(ar, i, v);
-  metro = { v, i, a: null, b: null, accanto: [a, b], pa: 0, pb: 0, vera: '' };
+/** `due`: segni già ritrovati da cui partire. */
+function pannelloMetro(v, i, due = null) {
+  if (ultimoMetro?.a && ultimoMetro.b && C.distanza(ultimoMetro.v, v) < 0.01) metro = ultimoMetro;
+  else metro = ultimoMetro = { v, i, a: due?.[0] ?? null, b: due?.[1] ?? null, accanto: C.verticiAccanto(ar, i, v), passo: 0, metodo: null, misure: {} };
   vista.vertici = true;
   mappa.setView([v.lat, v.lon], Math.max(18, mappa.getZoom())); seguo = false;
   mostraMetro();
 }
 
+/** Metodo e passi: due nastri se arrivano a V e si incrociano bene, altrimenti la linea A-B e poi l'angolo retto. */
+function passiMetro(m) {
+  if (!m.a || !m.b) return { passi: ['segni'] };
+  const r = C.misure(m.a, m.b, m.v), piede = C.piede(r);
+  const metodo = m.metodo ?? (r.incrocioBuono && Math.max(r.da, r.db) <= nastro ? 'nastri' : 'angolo');
+  const k = metodo === 'nastri' ? ['av', 'bv'] : [piede.metri >= 0.1 && 'lungo', r.scarto >= 0.1 && 'lato'].filter(Boolean);
+  return { r, piede, metodo, passi: ['segni', 'ab', ...k, 'fine'] };
+}
+const TITOLI_METRO = { segni: 'Scegli due segni', ab: 'Controlla A e B', av: 'Nastro da A', bv: 'Nastro da B', lungo: 'Sulla linea tra A e B', lato: 'Ad angolo retto', fine: 'Cerca il segno' };
+
 function mostraMetro() {
-  const m = metro, corpo = [];
+  const m = metro, { r, piede, metodo, passi } = passiMetro(m), k = passi[m.passo] ?? 'segni', corpo = [];
   scegliSegno = null;
-  const scegli = (k, altro) => () => {
-    $('pannello').replaceChildren(h('h2', {}, `Segno ${k.toUpperCase()}`), p('Tocca sulla mappa il vertice del segno che hai ritrovato sul terreno.'), azioni(bottone('Annulla', mostraMetro)));
+  const vai = n => () => { m.passo = n; mostraMetro(); }, avanti = t => bottone(t, vai(m.passo + 1), 'primo');
+  const indietro = () => bottone('Indietro', vai(m.passo - 1));
+  const cambia = (a, b) => { m.a = a; m.b = b; m.misure = {}; m.metodo = null; mostraMetro(); }; // le misure erano dei segni di prima
+  const scegli = (q, altro) => () => {
+    $('pannello').replaceChildren(h('h2', {}, `Segno ${q.toUpperCase()}`), p('Tocca sulla mappa il vertice del segno che hai ritrovato sul terreno.'), azioni(bottone('Annulla', mostraMetro)));
     $('pannello').scrollTop = 0;
     scegliSegno = x => {
       if (C.distanza(x, m.v) < 0.3) return alert('È il vertice che stai cercando: scegline un altro.');
       if (m[altro] && C.distanza(x, m[altro]) < 0.3) return alert('Hai già scelto questo segno: scegline un altro.');
-      m[k] = { lat: x.lat, lon: x.lon }; m['p' + k] = 0; m.vera = ''; mostraMetro(); // misure e pendenze erano del segno di prima
+      const n = { lat: x.lat, lon: x.lon };
+      if (q === 'a') cambia(n, m.b); else cambia(m.a, n);
     };
   };
-  corpo.push(p('Parti da due segni sicuri, A e B: cippi, spigoli o altri vertici che hai già ritrovato. V è il vertice da trovare.'),
-    azioni(bottone(m.a ? 'Cambia A' : 'Scegli A sulla mappa', scegli('a', 'b'), m.a ? '' : 'primo'), bottone(m.b ? 'Cambia B' : 'Scegli B sulla mappa', scegli('b', 'a'), m.b ? '' : 'primo'),
-      !(m.a && m.b) && bottone('Usa i due vertici accanto', () => { [m.a, m.b] = m.accanto; m.pa = m.pb = 0; m.vera = ''; mostraMetro(); })));
-  if (m.a && m.b) {
-    const r = C.misure(m.a, m.b, m.v), cm = x => x.toFixed(2).replace('.', ',') + ' m';
-    const da = p('', 'misura'), db = p('', 'misura'), esito = h('p', { role: 'status' });
+  /** Misura lungo una linea, anche a pezzi. `righe(somma, gradi)` dà i testi da aggiornare mentre si scrive. */
+  const misura = (righe, aTratti = true) => {
+    const x = m.misure[k] ??= { tratti: [], m: '', g: '' }, testi = h('div', { role: 'status' }), errore = p('', 'errore');
+    const gradi = () => Math.min(numero(x.g), 60);
     const calcola = () => {
-      da.textContent = `Da A a V: ${cm(C.sulPendio(r.da, m.pa))}`; db.textContent = `Da B a V: ${cm(C.sulPendio(r.db, m.pb))}`;
-      const vera = parseFloat(String(m.vera).replace(',', '.')), d = Math.abs(vera - r.base);
-      esito.className = vera > 0 && d > Math.max(1, r.base * 0.02) ? 'errore' : '';
-      esito.textContent = !(vera > 0) ? '' : esito.className ? `Differenza di ${cm(d)}: troppa. Controlla che A e B siano i segni giusti, che la misura sia in piano, oppure la mappa qui è imprecisa.`
-        : `Differenza di ${cm(d)}: A e B sono coerenti con la mappa.`;
+      testi.replaceChildren(...righe(C.inPiano([...x.tratti, { m: numero(x.m), g: gradi() }]), gradi()).filter(Boolean));
+      errore.textContent = numero(x.g) > 60 ? 'La pendenza deve essere tra 0 e 60 gradi: controllala.' : '';
     };
-    const gradi = k => h('input', { type: 'number', inputMode: 'decimal', min: 0, max: 60, value: m[k], oninput(e) { const g = e.target.valueAsNumber; m[k] = g >= 0 && g <= 60 ? g : 0; calcola(); } });
-    corpo.push(h('h3', {}, '1. Controlla i due segni'), p(`In mappa, da A a B: ${cm(r.base)} in piano.`),
-      campo('Distanza misurata tra A e B, in piano (m)', h('input', { inputMode: 'decimal', value: m.vera, autocomplete: 'off', oninput(e) { m.vera = e.target.value; calcola(); } })), esito,
-      h('h3', {}, '2. Incrocia due nastri'), da, db, p(`V è dove i due nastri si incontrano, a ${r.lato} guardando da A verso B.`),
-      Math.max(r.da, r.db) > 50 && p('I segni sono lontani da V: con un nastro così lungo l\'errore cresce. Usane di più vicini, se ne ritrovi.', 'errore'),
-      !r.incrocioBuono && p('I due nastri si incrociano quasi in linea: il punto sarebbe impreciso. Scegli altri segni o usa il metodo 3.', 'errore'),
-      nota('Se misuri lungo il pendio, scrivi la pendenza: il nastro segna più della distanza in piano. L\'app Misura del telefono la dà in gradi.'),
-      h('div', { className: 'riga' }, campo('Pendenza A-V (gradi)', gradi('pa')), campo('Pendenza B-V (gradi)', gradi('pb'))),
-      h('h3', {}, '3. Oppure con l\'angolo retto'), p(r.lungo >= 0 ? `Da A cammina ${cm(r.lungo)} verso B${r.lungo > r.base ? ', oltre B sulla stessa linea' : ''}.` : `Da A allontanati da B di ${cm(-r.lungo)}, sulla stessa linea.`),
-      p(`Poi ${cm(r.scarto)} a ${r.lato}, ad angolo retto. Tutto in piano.`),
-      nota('I centimetri servono a misurare bene, ma la mappa catastale può essere imprecisa anche di metri. Cerca il segno attorno al punto trovato.'));
+    const casella = q => h('input', { inputMode: 'decimal', autocomplete: 'off', value: x[q], oninput(e) { x[q] = e.target.value; calcola(); } });
+    const leggi = bottone('Leggi pendenza', async () => {
+      leggi.disabled = true;
+      try {
+        const g = await leggiPendenza(t => { leggi.textContent = t; });
+        x.g = String(g).replace('.', ',');
+      } catch (e) { if (metro === m && passi[m.passo] === k) alert(e.message); }
+      if (metro === m && (passiMetro(m).passi[m.passo]) === k && leggi.isConnected) mostraMetro();
+    });
     calcola();
+    return [testi, comandi, h('div', { className: 'riga' }, aTratti && campo('Metri di nastro', casella('m')), campo('Pendenza (gradi)', casella('g'))), errore,
+      azioni(leggi, aTratti && bottone('Aggiungi tratto', () => {
+        if (!numero(x.m)) return alert('Scrivi prima quanti metri di nastro hai steso.');
+        if (numero(x.g) > 60) return alert('La pendenza deve essere tra 0 e 60 gradi.');
+        x.tratti.push({ m: numero(x.m), g: gradi() }); x.m = x.g = ''; mostraMetro();
+      })),
+      x.tratti.length > 0 && p(`Tratti: ${x.tratti.map(t => `${cm(t.m)}${t.g ? ` a ${String(t.g).replace('.', ',')}°` : ''}`).join(' + ')}`),
+      x.tratti.length > 0 && azioni(bottone('Togli l\'ultimo tratto', () => { x.tratti.pop(); mostraMetro(); })),
+      nota('Per la pendenza tocca "Leggi pendenza" e appoggia subito il telefono di taglio, con il lato lungo parallelo al nastro. Su terreno piano lascia vuoto.'),
+      aTratti && nota('Nastro corto o un albero in mezzo? Misura un pezzo, tocca "Aggiungi tratto" e riparti da lì. Tieni i pezzi in linea con dei paletti.')];
+  };
+  const verso = totale => (somma, g) => {
+    const resta = totale - somma;
+    if (Math.abs(resta) < 0.05) return [p('Ci sei', 'misura')];
+    if (resta < 0) return [p(`Torna indietro di ${cm(C.sulPendio(-resta, g))}`, 'misura')];
+    return [p(`Nastro: ${cm(C.sulPendio(resta, g))}`, 'misura'), (somma > 0 || g > 0) && nota(`Mancano ${cm(resta)} in piano.`)];
+  };
+  const altroMetodo = m.passo === 2 && (metodo === 'nastri' ? bottone('Usa l\'angolo retto', () => { m.metodo = 'angolo'; mostraMetro(); })
+    : r?.incrocioBuono && bottone('Usa due nastri', () => { m.metodo = 'nastri'; mostraMetro(); }));
+  const comandi = m.passo > 0 && azioni(avanti(k === 'ab' ? 'Avanti' : 'Fatto'), indietro());
+  const angoloRetto = 'Per l\'angolo retto: segna 3 m sulla linea A-B e 4 m di lato. È giusto quando tra i due segni ci sono 5 m, tutto in piano.';
+
+  if (k === 'segni') {
+    const lungo = h('select', { onchange(e) { nastro = +e.target.value; D.scriviVoce('nastro', nastro).catch(x => console.warn(x)); mostraMetro(); } }, [10, 20, 30, 50, 100].map(n => h('option', { value: n }, `${n} m`)));
+    lungo.value = nastro;
+    corpo.push(p('A e B sono due segni sicuri che hai già ritrovato: cippi, spigoli, altri vertici. V è il vertice da trovare.'),
+      azioni(m.a && m.b && avanti('Avanti'), bottone(m.a ? 'Cambia A' : 'Scegli A sulla mappa', scegli('a', 'b'), m.a ? '' : 'primo'), bottone(m.b ? 'Cambia B' : 'Scegli B sulla mappa', scegli('b', 'a'), m.b ? '' : 'primo'),
+        !(m.a && m.b) && bottone('Usa i due vertici accanto', () => cambia(...m.accanto))),
+      r && Math.max(r.da, r.db) > 50 && p('I segni sono lontani da V: l\'errore cresce. Usane di più vicini, se ne ritrovi.', 'errore'),
+      r && Math.max(r.da, r.db) > 2 * r.base && p('A e B sono troppo vicini tra loro: un piccolo errore su di loro diventa grande su V. Meglio due segni più distanti.', 'errore'),
+      campo('Lunghezza del tuo nastro', lungo));
+  } else if (k === 'ab') {
+    corpo.push(p('Misura da A a B. Se la distanza coincide con la mappa, i due segni sono quelli giusti.'), ...misura(somma => {
+      const d = Math.abs(somma - r.base), bene = d <= Math.max(1, r.base * 0.02), t = [p(`In mappa: ${cm(r.base)} in piano`, 'misura')];
+      if (somma && bene) t.push(p(`Differenza di ${cm(d)}: A e B sono coerenti con la mappa.`, 'forte'));
+      else if (somma) t.push(p(`Hai misurato ${cm(somma)} in piano: ${somma < r.base ? 'mancano' : 'sono troppi'} ${cm(d)}.`), p(`${somma < r.base ? 'Se sei già arrivato a B, la' : 'La'} differenza è troppa. Controlla i segni e la pendenza, oppure la mappa qui è imprecisa.`, 'errore'));
+      return t;
+    }));
+  } else if (k === 'av' || k === 'bv') {
+    const q = k === 'av' ? 'A' : 'B', d = k === 'av' ? r.da : r.db;
+    corpo.push(p(k === 'av' ? `Fissa il nastro su A e tendilo verso V. Tenendolo teso a questa misura, spostati di lato e segna un arco a terra con dei paletti.`
+      : `Fissa il nastro su B. V è dove questa misura tocca l'arco che hai segnato, a ${r.lato} guardando da A verso B.`),
+    ...misura((_, g) => [p(`Nastro: ${cm(C.sulPendio(d, g))}`, 'misura'), g > 0 && nota(`In piano sono ${cm(d)}.`), C.sulPendio(d, g) > nastro && p('Il tuo nastro non basta: usa l\'angolo retto.', 'errore')], false), altroMetodo && azioni(altroMetodo));
+  } else if (k === 'lungo') {
+    const altro = piede.da === 'A' ? 'B' : 'A';
+    corpo.push(p(piede.verso ? `Parti da ${piede.da} e vai verso ${altro}, sulla linea tra i due segni. Dove finisce la misura pianta un paletto: è P.`
+      : `Parti da ${piede.da} e allontanati da ${altro}, restando in linea con i due segni. Dove finisce la misura pianta un paletto: è P.`), ...misura(verso(piede.metri)), altroMetodo && azioni(altroMetodo));
+  } else if (k === 'lato') {
+    corpo.push(p(`Da ${piede.metri < 0.1 ? piede.da : 'P'} vai a ${r.lato}, guardando da A verso B, ad angolo retto con la linea A-B.`), ...misura(verso(r.scarto)), nota(angoloRetto), altroMetodo && azioni(altroMetodo));
+  } else {
+    corpo.push(p(`Secondo la mappa il vertice è qui. Cerca il segno tutto attorno, fino a circa ${Math.max(1, utente.opz.margine)} m: la mappa può sbagliare anche di metri.`),
+      giro && p('Se lo ritrovi, torna al giro e tocca "Trovato".'),
+      azioni(bottone(giro ? 'Torna al giro' : 'Chiudi il metro', () => { ultimoMetro = null; chiudi(); }, 'primo'), indietro()), nota(AVVERTENZA));
   }
   const x = bottone('×', chiudi, 'chiudi');
   if (aperto !== 'metro') { aperto = 'metro'; for (const b of Object.values(BOTTONI)) $(b).setAttribute('aria-pressed', 'false'); }
   x.setAttribute('aria-label', 'Chiudi');
-  $('pannello').replaceChildren(x, h('h2', {}, 'Trova il vertice con il metro'), ...corpo.flat().filter(Boolean));
-  $('pannello').hidden = false; $('pannello').classList.add('basso'); suggerisci(); aggiornaStato(); disegnaMetro(); strato.ridisegna();
+  $('pannello').replaceChildren(x, h('h2', {}, (r ? `${m.passo + 1} di ${passi.length}. ` : '') + TITOLI_METRO[k]), ...corpo.flat().filter(Boolean));
+  $('pannello').hidden = false; $('pannello').classList.add('basso'); $('pannello').scrollTop = 0;
+  suggerisci(); aggiornaStato(); disegnaMetro(); strato.ridisegna();
 }
 
 function disegnaMetro() {
   stratoMetro.clearLayers();
-  const { a, b, v } = metro, q = x => [x.lat, x.lon];
-  for (const [x, y] of [[a, v], [b, v], [a, b]]) if (x && y) L.polyline([q(x), q(y)], { color: '#4a148c', weight: 3, interactive: false }).addTo(stratoMetro);
-  for (const [n, x] of [['A', a], ['B', b], ['V', v]]) if (x) L.circleMarker(q(x), { radius: 9, color: '#4a148c', weight: 4, fillColor: '#fff', fillOpacity: 1, interactive: false })
+  const m = metro, { a, b, v } = m, { r, metodo, passi } = passiMetro(m), k = passi[m.passo], q = x => [x.lat, x.lon];
+  const P = r && metodo === 'angolo' && m.passo > 1 ? { lat: a.lat + (b.lat - a.lat) * r.lungo / r.base, lon: a.lon + (b.lon - a.lon) * r.lungo / r.base } : null;
+  const linee = { ab: [a, b], ...(P ? { lungo: [C.piede(r).da === 'A' ? a : b, P], lato: [P, v] } : { av: [a, v], bv: [b, v] }) };
+  // La misura da fare adesso è spessa, le altre sottili.
+  for (const [n, [x, y]] of Object.entries(linee)) if (x && y) L.polyline([q(x), q(y)], { color: '#4a148c', weight: n === k ? 6 : 2, dashArray: n === k ? null : '6 6', interactive: false }).addTo(stratoMetro);
+  const lettere = [['A', a], ['B', b], ['P', r && r.scarto >= 0.1 && C.piede(r).metri >= 0.1 ? P : null], ['V', v]].filter(x => x[1]);
+  for (const [n, x] of lettere) L.circleMarker(q(x), { radius: 9, color: '#4a148c', weight: 4, fillColor: '#fff', fillOpacity: 1, interactive: false })
     .bindTooltip(n, { permanent: true, direction: 'top', className: 'lettera' }).addTo(stratoMetro);
-  if (a && b) { const l = [a, b, v]; mappa.fitBounds([[Math.min(...l.map(x => x.lat)), Math.min(...l.map(x => x.lon))], [Math.max(...l.map(x => x.lat)), Math.max(...l.map(x => x.lon))]],
-    { maxZoom: 20, ...margini() }); }
+  if (a && b) mappa.fitBounds(L.latLngBounds(lettere.map(x => q(x[1]))), { maxZoom: 20, ...margini() });
+}
+
+/** Pendenza del lato lungo del telefono: lascia il tempo di appoggiarlo, poi legge per un secondo e mezzo. */
+async function leggiPendenza(avanza) {
+  if (!await permessoSensori()) throw Error('Il telefono non permette di leggere la pendenza: scrivila a mano.');
+  const letture = [], senti = e => { if (Number.isFinite(e.beta)) letture.push(C.pendenza(e.beta)); };
+  const dormi = ms => new Promise(ok => setTimeout(ok, ms));
+  for (let n = 3; n; n--) { avanza(`Appoggialo: ${n}`); await dormi(1000); }
+  avanza('Fermo'); addEventListener('deviceorientation', senti);
+  await dormi(1500); removeEventListener('deviceorientation', senti);
+  navigator.vibrate?.(200);
+  if (!letture.length) throw Error('Questo dispositivo non dà la pendenza: scrivila a mano.');
+  letture.sort((a, b) => a - b);
+  if (letture.at(-1) - letture[0] > 3) throw Error('Il telefono si è mosso: appoggialo e riprova.');
+  return Math.round(letture[letture.length >> 1] * 2) / 2;
 }
 
 const gruppiOrdinati = () => Object.entries(utente.gruppi).sort((a, b) => a[1].nome.localeCompare(b[1].nome, 'it', { numeric: true }));
@@ -1007,7 +1096,7 @@ $('b-altro').onclick = alterna('altro', () => {
   const spunta = (t, checked, onchange) => h('label', { className: 'spunta' }, h('input', { type: 'checkbox', checked, onchange }), t);
   const c = ar.testa;
   const versione = rigaAggiornamenti();
-  apri('altro', 'Altro', aggiornamento && versione, offline, azioni(bottone('Copie di sicurezza', pannelloCopie, daCopiare() ? 'primo' : '')),
+  apri('altro', 'Altro', aggiornamento && versione, offline, azioni(bottone('Come si usa', pannelloGuida), bottone('Copie di sicurezza', pannelloCopie, daCopiare() ? 'primo' : '')),
     daCopiare() && nota('Da fare: ci sono modifiche da salvare anche fuori dall\'app.'),
     !aggiornamento && versione,
     !installata && nota('iPhone: in Safari tocca Condividi, poi "Aggiungi alla schermata Home". La prima volta apri l\'icona con internet: i dati salvati in Safari possono non passare all\'icona.'),
@@ -1033,6 +1122,13 @@ $('b-altro').onclick = alterna('altro', () => {
     vista.cippi.length ? nota(`${vista.fonteCippi}, dati del ${new Date(vista.dataCippi).toLocaleDateString('it-IT')}: ${vista.cippi.length} punti, di cui ${vista.cippi.filter(x => x.tipo === 'termine').length} termini di confine. ${vista.cippiEsclusi} esclusi perché lontani dalla particella indicata.`) : nota('Cippi a catasto non inclusi in questa versione.'),
     nota(`Versione ${self.ELENCO?.versione ?? 'sconosciuta'}. Posizione, particelle segnate e punti restano su questo dispositivo.`));
 });
+
+function pannelloGuida() {
+  apri('guida', 'Come si usa', ...GUIDA.map(([titolo, ...voci], n) => {
+    const testi = voci.map(v => (Array.isArray(v) ? h('ol', {}, v.map(x => h('li', {}, x))) : p(v)));
+    return n ? sezione(titolo, ...testi) : h('div', {}, ...testi);
+  }), nota(AVVERTENZA), azioni(bottone('Torna ad Altro', () => $('b-altro').click())));
+}
 
 async function eliminaTutto() {
   if (!confirm('Eliminare i tuoi dati, le foto, le copie dentro l\'app e le mappe? Non si può annullare. I file che hai salvato fuori dall\'app restano.')) return;
@@ -1154,6 +1250,7 @@ try {
   }
   suggerisci(); document.body.classList.add('pronta');
   // Il telefono può chiudere l'app in tasca: un giro lasciato a metà riprende dal vertice dov'era.
+  nastro = await D.leggiVoce('nastro').catch(() => null) || nastro;
   const g = await D.leggiVoce('giro').catch(() => null), i = g && Date.now() - g.quando < 12 * 3600e3 ? C.perRiferimento(ar, g.rif) : -1;
   if (i >= 0) seguiConfine(i, g.v);
 } catch (e) {
