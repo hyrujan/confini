@@ -406,7 +406,7 @@ export function verticiAccanto(ar, i, v) {
  * la linea si sposta al massimo di `tol` metri) e i punti dove si toccano due o più vicini, anche se in linea retta.
  */
 export function verticiGiro(ar, i, tol = 2) {
-  const vicini = confinanti(ar, i).map(x => latiDi(ar, x.i)), out = [];
+  const vicini = confinanti(ar, i).map(x => latiDi(ar, x.i)), out = []; // `anello`: 0 è il bordo esterno, poi i buchi
   for (let a = ar.inizioA[i]; a < ar.inizioA[i + 1]; a++) {
     const da = ar.inizioV[a], n = ar.inizioV[a + 1] - da - 1; // l'ultimo ripete il primo
     const v = Array.from({ length: n }, (_, k) => ({ lat: latDi(ar, da + k), lon: lonDi(ar, da + k) }));
@@ -423,7 +423,7 @@ export function verticiGiro(ar, i, tol = 2) {
     };
     const fissi = [...scelti].sort((x, y) => x - y);
     if (fissi.length > 1) fissi.forEach((k, j) => semplifica(k, fissi[(j + 1) % fissi.length]));
-    v.forEach((x, k) => out.push({ ...x, principale: scelti.has(k) }));
+    v.forEach((x, k) => out.push({ ...x, principale: scelti.has(k), anello: a - ar.inizioA[i] }));
   }
   return out;
 }
@@ -473,4 +473,63 @@ export function media(letture) {
   const m = { lat: c.lat + a / s, lon: c.lon + o / s };
   const dispersione = Math.sqrt(buone.reduce((t, p) => t + distanza(m, p) ** 2, 0) / buone.length);
   return { ...m, precisione: Math.max(mediana(buone.map(p => p.precisione)), dispersione), dispersione, usate: buone.length, totali: letture.length };
+}
+
+// ---------- Coordinate per un GPS esterno ----------
+/** RDN2008 -> WGS84 all'epoca indicata: l'inverso di gpsACatasto, per tentativi (lo scarto residuo è trascurabile). */
+export function catastoAGps(lat, lon, quando = Date.now()) {
+  let x = { lat, lon };
+  for (let k = 0; k < 3; k++) { const q = gpsACatasto(x.lat, x.lon, quando); x = { lat: x.lat + lat - q.lat, lon: x.lon + lon - q.lon }; }
+  return x;
+}
+
+/** Est e nord UTM fuso 32 (ellissoide GRS80, serie di Krüger). */
+export function utm32(lat, lon) {
+  const f = 1 / 298.257222101, n = f / (2 - f), k0A = 0.9996 * 6378137 / (1 + n) * (1 + n ** 2 / 4 + n ** 4 / 64);
+  const a = [n / 2 - 2 * n ** 2 / 3 + 5 * n ** 3 / 16, 13 * n ** 2 / 48 - 3 * n ** 3 / 5, 61 * n ** 3 / 240];
+  const e = 2 * Math.sqrt(n) / (1 + n), sf = Math.sin(lat * RAD), l = (lon - 9) * RAD;
+  const t = Math.sinh(Math.atanh(sf) - e * Math.atanh(e * sf)), xi = Math.atan2(t, Math.cos(l)), eta = Math.atanh(Math.sin(l) / Math.hypot(1, t));
+  let nord = xi, est = eta;
+  a.forEach((c, j) => { const m = 2 * (j + 1); nord += c * Math.sin(m * xi) * Math.cosh(m * eta); est += c * Math.cos(m * xi) * Math.sinh(m * eta); });
+  return { est: 500000 + k0A * est, nord: k0A * nord };
+}
+
+/** Nomi dei vertici: V1, V2... quelli del giro (`visita`), V2.1, V2.2... quelli in mezzo. */
+export function nomiVertici(tutti, visita) {
+  const nomi = new Array(tutti.length);
+  for (const an of new Set(tutti.map(v => v.anello))) {
+    const l = [...tutti.keys()].filter(k => tutti[k].anello === an), p = Math.max(0, l.findIndex(k => visita.includes(tutti[k])));
+    let base = 0, n = 0;
+    for (let j = 0; j < l.length; j++) {
+      const k = l[(p + j) % l.length], t = visita.indexOf(tutti[k]);
+      if (t >= 0) { base = t + 1; n = 0; nomi[k] = `V${base}`; } else nomi[k] = `V${base}.${++n}`;
+    }
+  }
+  return nomi;
+}
+
+/**
+ * Punti ogni `passo` metri tra i vertici `da` e `a` (indici in `tutti`), estremi e vertici intermedi compresi (`k`).
+ * Segue il confine dalla parte più corta, o dall'altra con `lunga`; con `retta`, o su bordi diversi, va diritto.
+ */
+export function puntiLinea(tutti, da, a, passo, { retta = false, lunga = false } = {}) {
+  let via = [da, a];
+  if (!retta && tutti[da].anello === tutti[a].anello) {
+    const l = [...tutti.keys()].filter(k => tutti[k].anello === tutti[da].anello), i = l.indexOf(da), j = l.indexOf(a), n = l.length;
+    const giro = v => { const r = [da]; for (let k = i; k !== j;) { k = (k + v + n) % n; r.push(l[k]); } return r; };
+    const lung = v => v.slice(1).reduce((s, k, x) => s + distanza(tutti[v[x]], tutti[k]), 0);
+    const due = [giro(1), giro(-1)].sort((x, y) => lung(x) - lung(y));
+    via = due[lunga ? 1 : 0];
+  }
+  const out = [{ lat: tutti[da].lat, lon: tutti[da].lon, metri: 0, k: da }];
+  let fatti = 0;
+  for (let x = 1; x < via.length; x++) {
+    const p = tutti[via[x - 1]], q = tutti[via[x]], d = distanza(p, q);
+    for (let m = (Math.floor(fatti / passo) + 1) * passo; m < fatti + d - 0.1; m += passo) {
+      const t = (m - fatti) / d;
+      if (t * d > 0.1) out.push({ lat: p.lat + (q.lat - p.lat) * t, lon: p.lon + (q.lon - p.lon) * t, metri: m, k: -1 });
+    }
+    fatti += d; out.push({ lat: q.lat, lon: q.lon, metri: fatti, k: via[x] });
+  }
+  return out;
 }

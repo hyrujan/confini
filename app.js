@@ -610,6 +610,7 @@ function schedaParticella(i, inquadra = false) {
   } else corpo.push(azioni(bottone('Segna come mia', async () => {
     if (await salva(d => { d.mie[rif] = { nome: '', note: '', gruppo: null, mod: Date.now() }; })) schedaParticella(i);
   })));
+  corpo.push(sezione('Coordinate per un GPS esterno', azioni(bottone('Coordinate dei vertici', () => pannelloCoordinate(i)), bottone('Punti lungo una linea', () => pannelloLinea(i)))));
   corpo.push(sezione('Vertici e cippi', nota('Avvicina la mappa e tocca un pallino bianco, oppure:'), azioni(bottone('Vertice più vicino a me', () => {
     if (!pos || Date.now() - pos.quando > VECCHIA) return alert('Prima attiva "Dove sono" e attendi la posizione.');
     schedaVertice(C.verticePiuVicino(ar, [i], pos.lat, pos.lon), i);
@@ -654,8 +655,116 @@ function schedaCippo(c) {
 function schedaVertice(v, i) {
   apri('vertice', 'Vertice del confine', p('Un segno sul terreno, se c\'è, può essere spostato di alcuni metri rispetto alla mappa.'),
     azioni(bottone('Portami qui', () => vaiA(v, 'il vertice', utente.opz.margine), 'primo'), bottone('Trovalo con il metro', () => pannelloMetro(v, i))),
-    nota('"Portami qui" usa il GPS e sbaglia di alcuni metri. Il metro è più preciso, ma servono due segni già ritrovati.'));
+    nota('"Portami qui" usa il GPS e sbaglia di alcuni metri. Il metro è più preciso, ma servono due segni già ritrovati.'),
+    sezione('Coordinate', bloccoCoordinate(v, () => schedaVertice(v, i))));
   scelto.setLatLng([v.lat, v.lon]).addTo(mappa);
+}
+
+// ---------- Coordinate per un GPS esterno ----------
+const SISTEMI = { rdn: 'Con correzioni RTK di una rete italiana (RDN2008)', wgs: 'Senza correzioni di rete (WGS84)' };
+let sistemaGps = 'rdn';
+/** Coordinate da scrivere nel GPS esterno, nel sistema che usa. */
+function coordinate(x) {
+  const c = sistemaGps === 'wgs' ? C.catastoAGps(x.lat, x.lon) : x, u = C.utm32(c.lat, c.lon);
+  return { lat: c.lat.toFixed(8), lon: c.lon.toFixed(8), est: u.est.toFixed(2), nord: u.nord.toFixed(2) };
+}
+function sceltaSistema(dopo) {
+  const s = h('select', { onchange(e) { sistemaGps = e.target.value; D.scriviVoce('sistemaGps', sistemaGps).catch(x => console.warn(x)); dopo(); } }, Object.entries(SISTEMI).map(([k, t]) => h('option', { value: k }, t)));
+  s.value = sistemaGps;
+  return h('div', {}, campo('Il tuo GPS esterno lavora', s), nota('Tra i due sistemi c\'è quasi 1 metro. Se il ricevitore dichiara ETRF2000 o RDN2008 scegli il primo.'));
+}
+async function copiaTesto(t, b) {
+  try { await navigator.clipboard.writeText(t); const prima = b.textContent; b.textContent = 'Copiato'; setTimeout(() => { b.textContent = prima; }, 1500); } catch { alert(`Copia non riuscita. Ecco il testo:\n${t}`); }
+}
+function bloccoCoordinate(x, dopo) {
+  const c = coordinate(x), b = bottone('Copia latitudine e longitudine', () => copiaTesto(`${c.lat}, ${c.lon}`, b)), u = bottone('Copia est e nord', () => copiaTesto(`${c.est}, ${c.nord}`, u));
+  return h('div', {}, p(`Latitudine ${c.lat}`, 'forte'), p(`Longitudine ${c.lon}`, 'forte'), p(`UTM 32: est ${c.est}, nord ${c.nord}`), azioni(b, u), sceltaSistema(dopo));
+}
+
+/** Consegna un file: condivisione sul telefono, download altrove. false se la persona ha rinunciato. */
+async function consegna(f) {
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') alert(`Non salvata: ${e.message}`); return false; }
+  } else { const u = URL.createObjectURL(f); h('a', { href: u, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60e3); }
+  return true;
+}
+
+/** Elenco di punti con nome, da copiare o salvare in un file per il GPS esterno. `torna` riapre questa scheda. */
+function elencoCoordinate(punti, i, torna) {
+  const righe = punti.map(x => ({ ...x, c: coordinate(x) })), nome = `confini-fg${ar.foglio[i]}-part${ar.numeri[i]}-${sistemaGps === 'wgs' ? 'wgs84' : 'rdn2008'}`.replace(/[^\w.-]/g, '_');
+  const csv = 'Name,Latitude,Longitude,Easting,Northing\r\n' + righe.map(({ nome: n, c }) => [n, c.lat, c.lon, c.est, c.nord].join()).join('\r\n') + '\r\n';
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Confini catastali" xmlns="http://www.topografix.com/GPX/1/1">\n${righe.map(({ nome: n, c }) => `<wpt lat="${c.lat}" lon="${c.lon}"><name>${n}</name></wpt>`).join('\n')}\n</gpx>\n`;
+  const copia = bottone('Copia tutto', () => copiaTesto(csv, copia));
+  return [azioni(bottone('Salva CSV', () => consegna(new File([csv], `${nome}.csv`, { type: 'text/csv' })), 'primo'), bottone('Salva GPX', () => consegna(new File([gpx], `${nome}.gpx`, { type: 'application/gpx+xml' }))), copia),
+    nota('CSV per le app da rilievo, GPX per i GPS da escursione. Tocca un punto per vederlo sulla mappa.'),
+    h('ul', {}, righe.map(x => h('li', {}, bottone([x.nome + (x.metri === undefined ? '' : `, a ${cm(x.metri)}`), h('small', {}, `${x.c.lat}, ${x.c.lon}`), h('small', {}, `Est ${x.c.est}, nord ${x.c.nord}`)], () => {
+      apri('coordinata', x.nome, azioni(bottone('Torna all\'elenco', torna, 'primo'), bottone('Portami qui', () => vaiA(x, `il punto ${x.nome}`, utente.opz.margine))), bloccoCoordinate(x, torna));
+      segnaPunti([x]); mostra(x);
+    }))))];
+}
+function segnaPunti(punti, etichette = true) {
+  stratoMetro.clearLayers();
+  for (const x of punti) {
+    const c = L.circleMarker([x.lat, x.lon], { radius: x.nome[0] === 'V' ? 8 : 5, color: '#4a148c', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(stratoMetro);
+    if (etichette && !x.nome.includes('.')) c.bindTooltip(x.nome, { permanent: true, direction: 'top', className: 'lettera' });
+  }
+}
+const inquadraPunti = l => { seguo = false; mappa.fitBounds(L.latLngBounds(l.map(x => [x.lat, x.lon])), { maxZoom: 19, animate: false, ...margini() }); };
+const AVVISO_MAPPA = 'Sono le coordinate della mappa catastale. Un GPS preciso ti porta lì, ma la mappa può sbagliare anche di metri: cerca il segno attorno.';
+function verticiConNome(i) {
+  const tutti = C.verticiGiro(ar, i), nomi = C.nomiVertici(tutti, daVisitare(tutti));
+  return tutti.map((v, k) => ({ ...v, nome: nomi[k] }));
+}
+
+function pannelloCoordinate(i) {
+  const l = verticiConNome(i), torna = () => pannelloCoordinate(i);
+  scegli(i);
+  apri('coordinate', 'Coordinate dei vertici', p(AVVISO_MAPPA), ...elencoCoordinate(l, i, torna), sceltaSistema(torna),
+    nota('V1, V2 e così via sono i vertici del giro. Quelli con il punto, come V2.1, stanno in mezzo e spostano poco la linea.'), azioni(bottone('Torna alla particella', () => schedaParticella(i))));
+  segnaPunti(l); inquadraPunti(l);
+}
+
+const MASSIMO_PUNTI = 500;
+function pannelloLinea(i, s = null) {
+  const l = verticiConNome(i), visita = [...l.keys()].filter(k => !l[k].nome.includes('.'));
+  if (!s) { // all'inizio propone il lato più lungo del giro
+    const lati = visita.map((da, k) => ({ da, a: visita[(k + 1) % visita.length] })).filter(x => l[x.da].anello === l[x.a].anello);
+    const { da, a } = lati.reduce((m, x) => (C.distanza(l[x.da], l[x.a]) > C.distanza(l[m.da], l[m.a]) ? x : m));
+    s = { da, a, passo: '10', retta: false, lunga: false };
+  }
+  const torna = () => pannelloLinea(i, s), tendina = q => { const x = h('select', { onchange(e) { s[q] = +e.target.value; s.lunga = false; torna(); } }, l.map((v, k) => h('option', { value: k }, v.nome))); x.value = s[q]; return x; };
+  const sullaMappa = () => {
+    const chiedi = (q, t, poi) => {
+      apri('scegli', t, p('Tocca un pallino sul bordo della particella.'), azioni(bottone('Annulla', torna)));
+      segnaPunti(l); inquadraPunti(l);
+      scegliSegno = x => {
+        const k = l.reduce((m, v, j) => (C.distanza(v, x) < C.distanza(l[m], x) ? j : m), 0);
+        if (C.distanza(l[k], x) > 1) return alert('Questo vertice non è della particella scelta.');
+        poi(k);
+      };
+    };
+    chiedi('da', 'Da quale vertice?', da => chiedi('a', 'Fino a quale vertice?', a => {
+      if (a === da) return alert('È il vertice di partenza: scegline un altro.');
+      Object.assign(s, { da, a, lunga: false }); torna();
+    }));
+  };
+  const passo = numero(s.passo), stesso = s.da === s.a;
+  let punti = [], errore = '';
+  if (stesso) errore = 'Scegli due vertici diversi.';
+  else if (passo < 0.5) errore = 'Scrivi una distanza di almeno 0,5 m.';
+  else {
+    const minimo = C.puntiLinea(l, s.da, s.a, 1e9, s), tot = minimo.at(-1).metri;
+    if (tot / passo + minimo.length > MASSIMO_PUNTI) errore = `Verrebbero più di ${MASSIMO_PUNTI} punti: aumenta la distanza.`;
+    else { let n = 0; punti = C.puntiLinea(l, s.da, s.a, passo, s).map(x => ({ ...x, nome: x.k >= 0 ? l[x.k].nome : `P${++n}` })); }
+  }
+  const ogni = h('input', { inputMode: 'decimal', autocomplete: 'off', value: s.passo, onchange(e) { s.passo = e.target.value; torna(); } });
+  scegli(i);
+  apri('linea', 'Punti lungo una linea', h('div', { className: 'riga' }, campo('Da', tendina('da')), campo('A', tendina('a')), campo('Ogni (m)', ogni)),
+    azioni(bottone('Scegli sulla mappa', sullaMappa), !s.retta && !stesso && l[s.da].anello === l[s.a].anello && bottone('Dall\'altra parte', () => { s.lunga = !s.lunga; torna(); })),
+    h('label', { className: 'spunta' }, h('input', { type: 'checkbox', checked: s.retta, onchange(e) { s.retta = e.target.checked; torna(); } }), 'In linea retta, senza seguire il confine'),
+    errore ? p(errore, 'errore') : [p(`${punti.length} punti, ${cm(punti.at(-1).metri)} in piano.`, 'forte'), p(AVVISO_MAPPA), ...elencoCoordinate(punti, i, torna)],
+    sceltaSistema(torna), azioni(bottone('Torna alla particella', () => schedaParticella(i))));
+  if (punti.length) { segnaPunti(punti, punti.length <= 25); L.polyline(punti.map(x => [x.lat, x.lon]), { color: '#4a148c', weight: 5, interactive: false }).addTo(stratoMetro).bringToBack(); inquadraPunti(punti); }
 }
 
 // ---------- Metro ----------
@@ -1038,9 +1147,7 @@ async function pannelloCopie() {
       pronta.replaceChildren(p(`Copia pronta e verificata: ${conta(d)}, ${(zip.length / 1e6).toFixed(1).replace('.', ',')} MB.`, 'forte'));
       if (mancanti.length) pronta.append(p(`${mancanti.length} foto danneggiate non sono nella copia.`, 'errore'));
       pronta.append(azioni(bottone('Salva il file', async () => {
-        if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) {
-          try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') alert(`Non salvata: ${e.message}`); return; }
-        } else { const u = URL.createObjectURL(f); h('a', { href: u, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60e3); }
+        if (!await consegna(f)) return;
         if (!mancanti.length) await segnaEsterna(d, false);
         pronta.replaceChildren(p('Ora controlla il file salvato: tocca "Verifica o importa" e sceglilo.', 'forte'));
       }, 'primo')), nota('Su iPhone scegli "Salva su File" e poi "iPhone": così resta sul telefono.'));
@@ -1250,6 +1357,7 @@ try {
   }
   suggerisci(); document.body.classList.add('pronta');
   // Il telefono può chiudere l'app in tasca: un giro lasciato a metà riprende dal vertice dov'era.
+  sistemaGps = await D.leggiVoce('sistemaGps').catch(() => null) || sistemaGps;
   nastro = await D.leggiVoce('nastro').catch(() => null) || nastro;
   const g = await D.leggiVoce('giro').catch(() => null), i = g && Date.now() - g.quando < 12 * 3600e3 ? C.perRiferimento(ar, g.rif) : -1;
   if (i >= 0) seguiConfine(i, g.v);
